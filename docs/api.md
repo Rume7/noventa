@@ -1,0 +1,103 @@
+# Noventa HTTP API
+
+The backend exposes one endpoint. Everything else answers with a fixed status and a short plain-text body. The integration tests in `EventServerTest` enforce this contract.
+
+Base URL: `http://<host>:4173` (port from `PORT`).
+
+## `POST /api/events`
+
+Record one event. The server validates the body, adds a UTC timestamp, and appends one row to the event log.
+
+### Request
+
+- Body: one JSON object, UTF-8, at most **2048 bytes**.
+- `Content-Length` is required. Requests sent with `Transfer-Encoding` (chunked) are refused with `413`.
+- The `Content-Type` header is not checked; send `application/json`.
+- No authentication.
+
+### Fields
+
+| Field | Required | Type | Rule |
+|---|---|---|---|
+| `session_id` | yes | string | 8–64 characters of `[a-zA-Z0-9_-]` |
+| `party` | yes | string | `solo`, `couple`, or `family` |
+| `energy` | yes | string | `high`, `steady`, or `done` |
+| `trigger` | yes | string | `ask`, `heat`, `rain`, or `nearby` |
+| `place_id` | yes | string | `[a-z0-9_]+` |
+| `alternative_id` | yes, may be `null` | string or null | `[a-z0-9_]+` |
+| `action` | yes | string | `view` or `click_out` |
+| `click_id` | depends on `action` | string or null | 8–64 characters of `[a-zA-Z0-9_-]` |
+
+Rules across fields:
+
+- `click_out` requires a non-null `alternative_id` and a `click_id`.
+- `view` must not send a non-null `click_id`. Omitting it or sending `null` is fine.
+- Any key not in the table is rejected. The server never stores fields it does not know.
+- Checks run in a fixed order, and only the first failure is reported: unknown keys, `session_id`, `party`, `energy`, `trigger`, `place_id`, `action`, `alternative_id`, then `click_id`.
+
+### Examples
+
+A suggestion was shown:
+
+```http
+POST /api/events HTTP/1.1
+Content-Type: application/json
+
+{"session_id":"session-1234","party":"family","energy":"done","trigger":"ask","place_id":"place_a","alternative_id":null,"action":"view"}
+```
+
+```http
+HTTP/1.1 204 No Content
+```
+
+The visitor followed the suggestion:
+
+```json
+{"session_id":"session-1234","party":"family","energy":"done","trigger":"heat","place_id":"place_a","alternative_id":"card_a","action":"click_out","click_id":"click-1234"}
+```
+
+With curl:
+
+```text
+curl -i -X POST http://127.0.0.1:4173/api/events \
+  -H 'content-type: application/json' \
+  -d '{"session_id":"session-1234","party":"solo","energy":"high","trigger":"rain","place_id":"museo_prado","alternative_id":null,"action":"view"}'
+```
+
+### Responses
+
+Every non-204 response is `text/plain; charset=utf-8` with `Cache-Control: no-store`. The body is one of the fixed messages below, and never echoes the input.
+
+| Status | Body | When |
+|---|---|---|
+| `204` | empty | The event was stored. |
+| `400` | `invalid json` | Not valid UTF-8, not valid JSON, trailing data, or a bad `Content-Length`. |
+| `400` | `body must be an object` | Valid JSON, but not an object. |
+| `400` | `unexpected fields: <keys>` | One or more unknown keys, listed comma-separated. |
+| `400` | `<field> is invalid` | A field is missing or breaks its rule, for example `party is invalid`. |
+| `400` | `click_out requires alternative_id` | `click_out` with a null `alternative_id`. |
+| `400` | `click_out requires click_id` | `click_out` without a `click_id`. |
+| `400` | `view must not send click_id` | `view` with a non-null `click_id`. |
+| `413` | `body too large` | `Content-Length` over 2048, or a chunked body. |
+| `500` | `could not record` | The database write failed. The server keeps running. |
+| `500` | `server error` | Any other unexpected failure. |
+
+Retrying is safe only after a `500`. The endpoint is not idempotent: sending the same body twice stores two rows.
+
+## Every other request
+
+| Request | Status | Body |
+|---|---|---|
+| `GET`, `PUT`, `DELETE`, or any non-POST method on `/api/events` | `405` | `method not allowed` |
+| Any non-GET method on any other path | `405` | `method not allowed` |
+| `GET` on any other path | `404` | `not found` |
+
+The server reads and discards the request body before answering (up to 64 KB; larger bodies close the stream), so the connection stays usable.
+
+## Checking a running server
+
+`noventa.HttpCheck` runs the contract against a live server and exits non-zero on the first mismatch:
+
+```text
+java -cp target/classes noventa.HttpCheck http://127.0.0.1:4173
+```

@@ -1,52 +1,57 @@
 # Noventa
 
-Noventa is a Spring Boot 4.1.4 event server on Java 25. It accepts `POST /api/events` and writes one validated row to a local SQLite file. There is no read API, no account, and no payment.
+Noventa is the event backend for the Noventa client app. It accepts `POST /api/events`, validates each event strictly, and appends it to a SQLite log for offline analysis. It is a Spring Boot 4.1.4 service on Java 25.
+
+There is no read API, no accounts, and no personal data.
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [Architecture](docs/architecture.md) | Purpose, drivers, building blocks, runtime flow, data model, deployment, risks, and the evolution plan |
+| [HTTP API](docs/api.md) | Fields, validation rules, status codes, and examples for `POST /api/events` |
+| [Decision records](docs/adr/README.md) | Why hexagonal, SQLite, Spring Boot 4 on Java 25, the strict HTTP contract, and the Maven 3.9 pin |
 
 ## Layout
 
-The code follows a small hexagonal layout:
+```text
+src/main/java/noventa
+├── domain/event          Event and EventValidator (pure Java)
+├── application           RecordEvent use case and the EventStore port
+├── adapter/web           HTTP contract, body handling, JSON parsing
+├── adapter/persistence   SQLite implementation of EventStore
+└── config                Spring wiring
+```
 
-- `noventa.domain.event` — `Event` and validation. No Spring, JDBC, or servlet types.
-- `noventa.application` — `RecordEventService` plus one inbound port (`RecordEvent`) and one outbound port (`EventStore`).
-- `noventa.adapter.web` — HTTP contract, JSON parsing, and request mapping.
-- `noventa.adapter.persistence` — SQLite store that implements `EventStore`.
-- `noventa.config` — Spring wiring for the database, store, and use case.
+Dependencies point inward: adapters depend on `application`, which depends on `domain`. See [ADR 0001](docs/adr/0001-thin-hexagonal-architecture.md).
 
-## Contract
+## Run locally
 
-- Bind `0.0.0.0`
-- Port `4173`, or `PORT` when that variable is set
-- Database `data/events.sqlite`, or `EVENTS_DB` when that variable is set
-- `POST /api/events` returns `204` when the row is stored
-- Invalid JSON or a rejected event returns `400`
-- A body over 2048 bytes returns `413`
-- Any other method on `/api/events` returns `405`
-- Unknown keys are rejected
-- `session_id` is 8 to 64 characters of `[a-zA-Z0-9_-]`
-
-## Run
-
-Use Temurin 25. Then:
+Requires Temurin 25. The Maven wrapper downloads Maven 3.9.16.
 
 ```text
-./mvnw test
-./mvnw -q -DskipTests package
+./mvnw verify
 java -jar target/noventa.jar
 ```
 
-Copy `.env` for local `PORT` and `EVENTS_DB`. Git ignores that file.
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `4173` | HTTP port; the server binds `0.0.0.0` |
+| `EVENTS_DB` | `data/events.sqlite` | SQLite file; parent folders are created |
+
+`.env` holds local values for these variables and is gitignored. Nothing in this service needs a secret.
+
+In IntelliJ, open the project as Maven, use JDK `temurin-25`, then run the `NoventaApplication` configuration.
 
 ## Docker
-
-Build and run the backend image:
 
 ```text
 docker build -t noventa .
 docker run --rm -p 4173:4173 -v noventa-data:/app/data noventa
 ```
 
-`PORT` and `EVENTS_DB` work the same as a local run. The image writes SQLite to `/app/data/events.sqlite` unless `EVENTS_DB` is set. Mount a volume on `/app/data` so the database survives container restarts.
+Mount a volume on `/app/data`, or events are lost when the container is replaced. Run a single instance only: SQLite supports one writer.
 
 ## Quality gate
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the validator unit tests and the HTTP integration tests on every push to `main` and every pull request.
+[`ci.yml`](.github/workflows/ci.yml) runs the validator unit tests and the HTTP integration tests on Temurin 25, for every pull request and every push to `main`.
