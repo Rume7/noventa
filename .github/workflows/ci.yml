@@ -21,14 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Require feature, fix, or chore
+      - name: Require feature, fix, chore, or dependabot
         env:
           HEAD_REF: ${{ github.head_ref }}
         run: |
-          pattern='^(feature|fix|chore)/.+'
+          pattern='^(feature|fix|chore|dependabot)/.+'
           if [[ ! "$HEAD_REF" =~ $pattern ]]; then
             printf 'Pull request branch %s is not allowed.\n' "$HEAD_REF"
-            printf 'Allowed prefixes: feature/, fix/, chore/\n'
+            printf 'Allowed prefixes: feature/, fix/, chore/, dependabot/\n'
             printf 'The branch must match %s\n' "$pattern"
             exit 1
           fi
