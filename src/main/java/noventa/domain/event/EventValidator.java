@@ -1,4 +1,4 @@
-package noventa;
+package noventa.domain.event;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -108,22 +108,13 @@ public final class EventValidator {
       return Result.fail("view must not send click_id");
     }
 
-    return Result.ok(new EventRow(sessionId, click, party, energy, trigger, placeId, alternative, action));
+    return Result.ok(
+        new Event(sessionId, click, party, energy, trigger, placeId, alternative, action));
   }
 
-  public record EventRow(
-      String sessionId,
-      String clickId,
-      String party,
-      String energy,
-      String trigger,
-      String placeId,
-      String alternativeId,
-      String action) {}
-
-  public record Result(boolean ok, EventRow row, String error) {
-    static Result ok(EventRow row) {
-      return new Result(true, row, null);
+  public record Result(boolean ok, Event event, String error) {
+    static Result ok(Event event) {
+      return new Result(true, event, null);
     }
 
     static Result fail(String error) {

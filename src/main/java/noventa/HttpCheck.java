@@ -28,12 +28,9 @@ public final class HttpCheck {
     HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     waitUntilUp(client, base);
 
-    HttpResponse<byte[]> page = get(client, base + "/");
-    if (page.statusCode() != 200) {
-      fail("GET / returned " + page.statusCode() + ", expected 200");
-    }
-    if (page.body().length == 0) {
-      fail("GET / returned an empty body");
+    HttpResponse<byte[]> getEvents = get(client, base + "/api/events");
+    if (getEvents.statusCode() != 405) {
+      fail("GET /api/events returned " + getEvents.statusCode() + ", expected 405");
     }
 
     HttpResponse<byte[]> view = post(client, base + "/api/events", VIEW);
@@ -46,14 +43,14 @@ public final class HttpCheck {
       fail("unknown key returned " + unknown.statusCode() + ", expected 400: " + text(unknown.body()));
     }
 
-    System.out.println("GET / returned 200, valid view returned 204, unknown key returned 400");
+    System.out.println("GET /api/events returned 405, valid view returned 204, unknown key returned 400");
   }
 
   private static void waitUntilUp(HttpClient client, String base) throws InterruptedException {
     String lastError = "no attempt";
     for (int i = 0; i < 50; i++) {
       try {
-        HttpResponse<byte[]> response = get(client, base + "/");
+        HttpResponse<byte[]> response = get(client, base + "/api/events");
         if (response.statusCode() > 0) {
           return;
         }

@@ -1,11 +1,10 @@
-node_modules/
 target/
-dist/
+*.iml
 .DS_Store
 .idea/
+.vscode/
 data/*.sqlite
 data/*.sqlite-*
 .env
 .env.*
 *.log
-coverage/

@@ -1,0 +1,14 @@
+server:
+  address: 0.0.0.0
+  port: "${PORT:4173}"
+  error:
+    whitelabel:
+      enabled: false
+noventa:
+  events-db: "${EVENTS_DB:data/events.sqlite}"
+spring:
+  web:
+    resources:
+      add-mappings: false
+  mvc:
+    throw-exception-if-no-handler-found: true

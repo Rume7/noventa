@@ -1,4 +1,4 @@
-package noventa;
+package noventa.adapter.web;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -230,6 +230,8 @@ final class Json {
   }
 
   static final class JsonException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
     JsonException(String message) {
       super(message);
     }

@@ -1,8 +1,7 @@
-package noventa;
+package noventa.adapter.web;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,7 +10,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -23,43 +21,44 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import noventa.NoventaApplication;
+import noventa.adapter.persistence.SqliteEventStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 
 class EventServerTest {
-  private static final String PAGE = "Noventa — Schengen days";
   private static final Pattern TS = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$");
 
   @TempDir Path root;
 
-  private Path dist;
-  private Path outside;
   private Path dbPath;
-  private EventStore store;
-  private EventServer server;
+  private SqliteEventStore store;
+  private ConfigurableApplicationContext context;
   private int port;
 
   @BeforeEach
-  void setUp() throws Exception {
-    dist = root.resolve("dist");
-    Files.createDirectories(dist);
-    outside = root.resolve("secret.txt");
-    Files.writeString(outside, "secret");
+  void setUp() {
     dbPath = root.resolve("nested").resolve("events.sqlite");
-    store = EventStore.open(dbPath);
-    server = EventServer.start(store, dist, "127.0.0.1", 0);
-    port = server.port();
+    SpringApplication app = new SpringApplication(NoventaApplication.class);
+    app.setRegisterShutdownHook(false);
+    context =
+        app.run(
+            "--server.port=0",
+            "--server.address=127.0.0.1",
+            "--noventa.events-db=" + dbPath.toAbsolutePath());
+    store = context.getBean(SqliteEventStore.class);
+    port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
   }
 
   @AfterEach
-  void tearDown() throws Exception {
-    if (server != null) {
-      server.stop();
-    }
-    if (store != null) {
-      store.close();
+  void tearDown() {
+    if (context != null) {
+      context.close();
     }
   }
 
@@ -118,7 +117,7 @@ class EventServerTest {
             """);
     assertEquals(400, response.status);
     assertEquals("unexpected fields: ip", text(response.body));
-    assertEquals("text/plain; charset=utf-8", response.headers.get("content-type"));
+    assertEquals("text/plain;charset=utf-8", contentType(response));
     assertEquals("no-store", response.headers.get("cache-control"));
     assertEquals(List.of(), rows());
   }
@@ -169,7 +168,6 @@ class EventServerTest {
 
   @Test
   void eventsPathAllowsPostOnly() throws Exception {
-    Files.writeString(dist.resolve("index.html"), PAGE);
     Exchange get = exchange("GET", "/api/events", null);
     Exchange put = exchange("PUT", "/api/events", "{}".getBytes(StandardCharsets.UTF_8));
     Exchange delete = exchange("DELETE", "/api/events", null);
@@ -184,66 +182,29 @@ class EventServerTest {
   }
 
   @Test
-  void staticFilesSpaFallbackAndTraversal() throws Exception {
-    Files.writeString(dist.resolve("index.html"), PAGE);
-    Files.writeString(dist.resolve("app.js"), "console.log(1)\n");
-    Files.write(dist.resolve("pic.bin"), new byte[] {0x00, 0x01});
-    Files.createSymbolicLink(dist.resolve("leak.txt"), outside);
-
-    Exchange home = exchange("GET", "/", null);
-    assertEquals(200, home.status);
-    assertEquals(PAGE, text(home.body));
-    assertEquals("text/html; charset=utf-8", home.headers.get("content-type"));
-    assertFalse(home.headers.containsKey("cache-control"));
-
-    Exchange script = exchange("GET", "/app.js", null);
-    assertEquals(200, script.status);
-    assertEquals("console.log(1)\n", text(script.body));
-    assertEquals("text/javascript; charset=utf-8", script.headers.get("content-type"));
-
-    Exchange binary = exchange("GET", "/pic.bin", null);
-    assertArrayEquals(new byte[] {0x00, 0x01}, binary.body);
-    assertEquals("application/octet-stream", binary.headers.get("content-type"));
-
-    Exchange missing = exchange("GET", "/missing", null);
-    assertEquals(200, missing.status);
-    assertEquals(PAGE, text(missing.body));
-
-    for (String path : List.of("/../secret.txt", "/%2e%2e/secret.txt", "/leak.txt", "/%2e%2e%2fsecret.txt")) {
-      Exchange blocked = exchange("GET", path, null);
-      assertEquals(200, blocked.status, path);
-      assertEquals(PAGE, text(blocked.body), path);
-      assertFalse(text(blocked.body).contains("secret"), path);
-    }
-  }
-
-  @Test
-  void missingIndexIs404() throws Exception {
+  void unknownGetIs404() throws Exception {
     Exchange response = exchange("GET", "/", null);
     assertEquals(404, response.status);
-    assertEquals("build the client first", text(response.body));
-    assertEquals("text/plain; charset=utf-8", response.headers.get("content-type"));
+    assertEquals("not found", text(response.body));
+    assertEquals("text/plain;charset=utf-8", contentType(response));
     assertEquals("no-store", response.headers.get("cache-control"));
   }
 
   @Test
   void failedInsertKeepsTheServerUp() throws Exception {
-    Files.writeString(dist.resolve("index.html"), PAGE);
     store.close();
     Exchange response = postEvent(viewJson());
     assertEquals(500, response.status);
     assertEquals("could not record", text(response.body));
-    Exchange page = exchange("GET", "/", null);
-    assertEquals(200, page.status);
-    assertEquals(PAGE, text(page.body));
+    Exchange allowed = exchange("GET", "/api/events", null);
+    assertEquals(405, allowed.status);
+    assertEquals("method not allowed", text(allowed.body));
   }
 
   @Test
   void contractChecksAgainstAStartedServer() throws Exception {
-    Files.writeString(dist.resolve("index.html"), PAGE);
-    Exchange page = exchange("GET", "/", null);
-    assertEquals(200, page.status);
-    assertTrue(page.body.length > 0);
+    Exchange getEvents = exchange("GET", "/api/events", null);
+    assertEquals(405, getEvents.status);
     Exchange view = postEvent(viewJson());
     assertEquals(204, view.status);
     Exchange unknown =
@@ -362,6 +323,11 @@ class EventServerTest {
 
   private static String text(byte[] body) {
     return new String(body, StandardCharsets.UTF_8);
+  }
+
+  private static String contentType(Exchange response) {
+    String value = response.headers.get("content-type");
+    return value == null ? null : value.replace(" ", "");
   }
 
   private record Exchange(int status, byte[] body, Map<String, String> headers) {}
