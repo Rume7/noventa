@@ -1,14 +1,13 @@
 version: 2
 updates:
-  # npm updates stay off while the pipeline is the Java backend.
-  # - package-ecosystem: npm
-  #   directory: /
-  #   schedule:
-  #     interval: weekly
   - package-ecosystem: maven
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # IntelliJ's Maven import cannot load Maven 3.10 yet; stay on 3.9.x in the wrapper.
+      - dependency-name: org.apache.maven:apache-maven
+        versions: [">= 3.10"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -1,4 +1,4 @@
-package noventa;
+package noventa.domain.event;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,9 +27,9 @@ class EventValidatorTest {
   void acceptsAPivotView() {
     EventValidator.Result result = EventValidator.validate(view());
     assertTrue(result.ok());
-    assertNull(result.row().clickId());
-    assertNull(result.row().alternativeId());
-    assertEquals("view", result.row().action());
+    assertNull(result.event().clickId());
+    assertNull(result.event().alternativeId());
+    assertEquals("view", result.event().action());
   }
 
   @Test
