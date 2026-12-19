@@ -17,7 +17,7 @@ Out of scope today, deliberately:
 
 - Reading or querying events over HTTP. Analysis happens offline against the SQLite file.
 - Accounts, authentication, payments, or any personal data.
-- Serving the client app or static files.
+- Serving the client app or static files. Swagger UI is the only exception, and only with the `local` profile.
 - Operational metrics (see [Evolution](#11-evolution)).
 
 ## 2. Drivers and constraints
@@ -95,12 +95,12 @@ flowchart TB
 
 | Package | Responsibility | May depend on |
 |---|---|---|
-| `noventa.domain.event` | `Event` record and `EventValidator` rules. Pure Java. | JDK only |
-| `noventa.application` | The `RecordEvent` use case, its ports, and `StoreException`. | `domain` |
-| `noventa.adapter.web` | HTTP contract, body reading, JSON parsing, status mapping. | `application`, `domain`, Spring Web, Servlet API |
-| `noventa.adapter.persistence` | SQLite implementation of `EventStore`. | `application`, `domain`, Spring JDBC, sqlite-jdbc |
-| `noventa.config` | Creates the `DataSource`, store, and use case beans. | everything |
-| `noventa` | `NoventaApplication` entry point; `HttpCheck` contract probe. | Spring Boot |
+| `com.noventa.domain.event` | `Event` record and `EventValidator` rules. Pure Java. | JDK only |
+| `com.noventa.application` | The `RecordEvent` use case, its ports, and `StoreException`. | `domain` |
+| `com.noventa.adapter.web` | HTTP contract, body reading, JSON parsing, status mapping, OpenAPI docs. | `application`, `domain`, Spring Web, Servlet API, springdoc / swagger annotations |
+| `com.noventa.adapter.persistence` | SQLite implementation of `EventStore`. | `application`, `domain`, Spring JDBC, sqlite-jdbc |
+| `com.noventa.config` | Creates the `DataSource`, store, and use case beans. | everything |
+| `com.noventa` | `NoventaApplication` entry point; `HttpCheck` contract probe. | Spring Boot |
 
 **Dependency rule:** arrows point inward. `domain` imports nothing from the other packages; `application` imports only `domain`; adapters never import each other. The domain and application classes carry no Spring annotations, so `config` wires them explicitly.
 
@@ -138,7 +138,7 @@ sequenceDiagram
   end
 ```
 
-Any other request is answered by `ContractFilter` before Spring MVC runs: `405` for another method on `/api/events` or any non-GET request, `404` for any other GET. Its body is drained (up to 64 KB) or the stream closed, so keep-alive connections stay usable.
+Any other request is answered by `ContractFilter` before Spring MVC runs: `405` for another method on `/api/events` or any non-GET request, `404` for any other GET. Its body is drained (up to 64 KB) or the stream closed, so keep-alive connections stay usable. The one exception is `GET` on the Swagger UI and OpenAPI paths, which the filter passes to springdoc only when the `local` profile turns API docs on.
 
 ## 7. Data
 
@@ -169,9 +169,11 @@ There are no migrations yet; the schema is `create table if not exists`. The fir
 
 **Concurrency.** Tomcat serves requests on many threads. `SqliteEventStore` serialises writes with a lock, which matches SQLite's single-writer model and avoids `SQLITE_BUSY` errors at the cost of write throughput.
 
-**Configuration.** `application.yaml` with environment overrides: `PORT` (default 4173) and `EVENTS_DB` (default `data/events.sqlite`). The server binds `0.0.0.0`. An invalid `PORT` stops startup with a clear message.
+**Configuration.** `application.yaml` with environment overrides: `PORT` (default 4173) and `EVENTS_DB` (default `data/events.sqlite`). The server binds `0.0.0.0`. An invalid `PORT` stops startup with a clear message. The `local` profile (`application-local.yaml`) only turns on springdoc's API docs and Swagger UI.
 
 **Security.** No authentication: the endpoint accepts anonymous telemetry by design, which is why the input is so tightly constrained. TLS, rate limiting, and CORS belong to the reverse proxy or platform in front of the container. No secrets are needed; `.env` holds only the two settings above and is gitignored.
+
+**API docs.** Swagger UI (`/swagger-ui.html`) and the OpenAPI spec (`/v3/api-docs`) are for local testing only. They are off unless the `local` profile is active, so the Docker image and any default run never expose them. `ContractFilter` lets `GET` on those paths through only when `springdoc.api-docs.enabled` is true; otherwise they answer `404 not found`. OpenAPI annotations live only in `adapter.web` (`EventController`, the documentation-only `EventRequest` record, `ApiDocsConfig`); `domain` and `application` stay free of them. See [ADR 0006](adr/0006-swagger-ui-local-only.md).
 
 **Native access.** `sqlite-jdbc` loads a native library. The jar manifest, test runs, and IDE run configuration enable native access, which Java 25 will otherwise eventually block.
 

@@ -72,4 +72,4 @@ jobs:
           cache: maven
 
       - name: Test event server
-        run: ./mvnw -q -Dtest=EventServerTest test
+        run: ./mvnw -q -Dtest=EventServerTest,ApiDocsServerTest test

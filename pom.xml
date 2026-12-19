@@ -11,7 +11,7 @@
     <relativePath/>
   </parent>
 
-  <groupId>noventa</groupId>
+  <groupId>com.noventa</groupId>
   <artifactId>noventa</artifactId>
   <version>1.0.0</version>
   <packaging>jar</packaging>
@@ -22,6 +22,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <java.version>25</java.version>
     <sqlite-jdbc.version>3.55.0.0</sqlite-jdbc.version>
+    <springdoc.version>3.3.0</springdoc.version>
   </properties>
 
   <dependencies>
@@ -37,6 +38,11 @@
       <groupId>org.xerial</groupId>
       <artifactId>sqlite-jdbc</artifactId>
       <version>${sqlite-jdbc.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+      <version>${springdoc.version}</version>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -75,6 +81,13 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>build-info</goal>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>

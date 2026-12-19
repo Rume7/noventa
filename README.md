@@ -10,15 +10,15 @@ There is no read API, no accounts, and no personal data.
 |---|---|
 | [Architecture](docs/architecture.md) | Purpose, drivers, building blocks, runtime flow, data model, deployment, risks, and the evolution plan |
 | [HTTP API](docs/api.md) | Fields, validation rules, status codes, and examples for `POST /api/events` |
-| [Decision records](docs/adr/README.md) | Why hexagonal, SQLite, Spring Boot 4 on Java 25, the strict HTTP contract, and the Maven 3.9 pin |
+| [Decision records](docs/adr/README.md) | Why hexagonal, SQLite, Spring Boot 4 on Java 25, the strict HTTP contract, the Maven 3.9 pin, and local-only Swagger UI |
 
 ## Layout
 
 ```text
-src/main/java/noventa
+src/main/java/com/noventa
 ├── domain/event          Event and EventValidator (pure Java)
 ├── application           RecordEvent use case and the EventStore port
-├── adapter/web           HTTP contract, body handling, JSON parsing
+├── adapter/web           HTTP contract, body handling, JSON parsing, OpenAPI docs
 ├── adapter/persistence   SQLite implementation of EventStore
 └── config                Spring wiring
 ```
@@ -41,7 +41,18 @@ java -jar target/noventa.jar
 
 `.env` holds local values for these variables and is gitignored. Nothing in this service needs a secret.
 
-In IntelliJ, open the project as Maven, use JDK `temurin-25`, then run the `NoventaApplication` configuration.
+In IntelliJ, open the project as Maven, use JDK `temurin-25`, then run the `NoventaApplication` configuration. It starts with the `local` profile, so Swagger UI is available.
+
+## Try it in Swagger UI
+
+Swagger UI and the OpenAPI spec are off by default, including in Docker. Start the server with the `local` profile to turn them on:
+
+```text
+java -jar target/noventa.jar --spring.profiles.active=local
+SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
+```
+
+Open <http://127.0.0.1:4173/swagger-ui.html>, expand `POST /api/events`, pick the `view` or `click_out` example, then use **Try it out** and **Execute**. A stored event answers `204`. The spec is at `/v3/api-docs`. See [ADR 0006](docs/adr/0006-swagger-ui-local-only.md).
 
 ## Docker
 

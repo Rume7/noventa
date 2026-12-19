@@ -9,6 +9,7 @@ Each record captures one decision that is expensive to reverse: the context, wha
 | [0003](0003-spring-boot-4-on-java-25.md) | Spring Boot 4.1 on Java 25 | Accepted |
 | [0004](0004-strict-http-contract.md) | Own the HTTP contract instead of using framework defaults | Accepted |
 | [0005](0005-maven-wrapper-3-9-for-intellij.md) | Keep the Maven wrapper on 3.9.x | Accepted |
+| [0006](0006-swagger-ui-local-only.md) | Serve Swagger UI and the OpenAPI spec only with the `local` profile | Accepted |
 
 ## Template
 
