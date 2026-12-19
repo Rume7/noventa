@@ -92,12 +92,34 @@ Retrying is safe only after a `500`. The endpoint is not idempotent: sending the
 | Any non-GET method on any other path | `405` | `method not allowed` |
 | `GET` on any other path | `404` | `not found` |
 
+With the `local` profile, `GET` on the Swagger UI and OpenAPI paths is also served; see [Try it in Swagger UI](#try-it-in-swagger-ui).
+
 The server reads and discards the request body before answering (up to 64 KB; larger bodies close the stream), so the connection stays usable.
 
 ## Checking a running server
 
-`noventa.HttpCheck` runs the contract against a live server and exits non-zero on the first mismatch:
+`com.noventa.HttpCheck` runs the contract against a live server and exits non-zero on the first mismatch:
 
 ```text
-java -cp target/classes noventa.HttpCheck http://127.0.0.1:4173
+java -cp target/classes com.noventa.HttpCheck http://127.0.0.1:4173
 ```
+
+## Try it in Swagger UI
+
+Swagger UI and the OpenAPI spec are disabled by default, including in Docker. With the `local` profile active, the server also answers these `GET` paths:
+
+| Path | What it serves |
+|---|---|
+| `/swagger-ui.html` | Redirects to `/swagger-ui/index.html` |
+| `/swagger-ui/**` | Swagger UI page and assets |
+| `/v3/api-docs` | OpenAPI 3.1 spec as JSON |
+| `/v3/api-docs/**` | Swagger UI configuration |
+
+Without the profile, those paths answer `404 not found` like any other `GET`.
+
+```text
+java -jar target/noventa.jar --spring.profiles.active=local
+SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
+```
+
+Open <http://127.0.0.1:4173/swagger-ui.html>, expand `POST /api/events`, choose the `view` or `click_out` example, then **Try it out** and **Execute**. The request goes to the same endpoint and is stored like any other event, so point `EVENTS_DB` at a scratch file if you do not want test rows in your log. The spec documents the fields, patterns, and allowed values above; the server-side validator remains the source of truth.
