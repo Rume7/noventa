@@ -1,6 +1,11 @@
 version: 2
 updates:
-  - package-ecosystem: npm
+  # npm updates stay off while the pipeline is the Java backend.
+  # - package-ecosystem: npm
+  #   directory: /
+  #   schedule:
+  #     interval: weekly
+  - package-ecosystem: maven
     directory: /
     schedule:
       interval: weekly
