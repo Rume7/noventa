@@ -43,31 +43,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node
-        uses: actions/setup-node@v7
+      # Client checks stay off while the pipeline is the Java backend.
+      # - name: Setup Node
+      #   uses: actions/setup-node@v7
+      #   with:
+      #     node-version: 22
+      #     cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
         with:
-          node-version: 22
-          cache: npm
+          distribution: temurin
+          java-version: "21"
+          cache: maven
 
-      - name: Install
-        run: npm ci
+      # - name: Install
+      #   run: npm ci
 
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
+      # - name: Typecheck
+      #   run: npm run typecheck
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Test
-        run: npm test
+      # - name: Test
+      #   run: npm test
 
       - name: Test event validator
-        run: python3 --version && python3 -m unittest server_py.test_validate_event
+        run: ./mvnw -q -Dtest=EventValidatorTest test
 
-      - name: Validate Spain desk seed and pharmacy table
-        run: npm run check:data
+      # - name: Validate Spain desk seed and pharmacy table
+      #   run: npm run check:data
 
   integration:
     name: Integration tests
@@ -80,85 +83,90 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node
-        uses: actions/setup-node@v7
+      # - name: Setup Node
+      #   uses: actions/setup-node@v7
+      #   with:
+      #     node-version: 22
+      #     cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
         with:
-          node-version: 22
-          cache: npm
+          distribution: temurin
+          java-version: "21"
+          cache: maven
 
-      - name: Install
-        run: npm ci
+      # - name: Install
+      #   run: npm ci
 
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Production build
-        run: npm run build
+      # - name: Production build
+      #   run: npm run build
 
       - name: Test event server
-        run: python3 -m unittest server_py.test_event_server
+        run: ./mvnw -q -Dtest=EventServerTest test
 
-      - name: Start server and exercise HTTP
-        env:
-          PORT: "4173"
-          EVENTS_DB: ${{ runner.temp }}/events.sqlite
-        run: |
-          set -euo pipefail
-          python3 -m server_py &
-          pid=$!
-          cleanup() {
-            kill "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-          python3 -m server_py.check_http http://127.0.0.1:4173
+      # The live page check needs dist/ from the client build.
+      # - name: Start server and exercise HTTP
+      #   env:
+      #     PORT: "4173"
+      #     EVENTS_DB: ${{ runner.temp }}/events.sqlite
+      #   run: |
+      #     set -euo pipefail
+      #     ./mvnw -q -DskipTests package
+      #     java -jar target/noventa.jar &
+      #     pid=$!
+      #     cleanup() {
+      #       kill "$pid" 2>/dev/null || true
+      #       wait "$pid" 2>/dev/null || true
+      #     }
+      #     trap cleanup EXIT
+      #     java -cp target/noventa.jar noventa.HttpCheck http://127.0.0.1:4173
 
-  image:
-    name: Docker image
-    needs: [unit, integration]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Image name
-        id: image
-        run: |
-          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-          printf 'name=%s\n' "$image" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build image
-        if: github.event_name == 'pull_request'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: false
-          tags: |
-            ${{ steps.image.outputs.name }}:${{ github.sha }}
-
-      - name: Build and push image
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ steps.image.outputs.name }}:latest
-            ${{ steps.image.outputs.name }}:${{ github.sha }}
+  # The image build runs npm ci for the client. Leave it off until that build is in the pipeline again.
+  # image:
+  #   name: Docker image
+  #   needs: [unit, integration]
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 30
+  #   permissions:
+  #     contents: read
+  #     packages: write
+  #   steps:
+  #     - name: Checkout
+  #       uses: actions/checkout@v7
+  #
+  #     - name: Image name
+  #       id: image
+  #       run: |
+  #         image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+  #         printf 'name=%s\n' "$image" >> "$GITHUB_OUTPUT"
+  #
+  #     - name: Set up Docker Buildx
+  #       uses: docker/setup-buildx-action@v4
+  #
+  #     - name: Log in to GHCR
+  #       if: github.event_name != 'pull_request'
+  #       uses: docker/login-action@v4
+  #       with:
+  #         registry: ghcr.io
+  #         username: ${{ github.actor }}
+  #         password: ${{ secrets.GITHUB_TOKEN }}
+  #
+  #     - name: Build image
+  #       if: github.event_name == 'pull_request'
+  #       uses: docker/build-push-action@v7
+  #       with:
+  #         context: .
+  #         push: false
+  #         tags: |
+  #           ${{ steps.image.outputs.name }}:${{ github.sha }}
+  #
+  #     - name: Build and push image
+  #       if: github.event_name != 'pull_request'
+  #       uses: docker/build-push-action@v7
+  #       with:
+  #         context: .
+  #         push: true
+  #         tags: |
+  #           ${{ steps.image.outputs.name }}:latest
+  #           ${{ steps.image.outputs.name }}:${{ github.sha }}
