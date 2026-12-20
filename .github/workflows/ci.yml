@@ -125,6 +125,13 @@ jobs:
           allow-licenses: >-
             Apache-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, EPL-1.0, EPL-2.0,
             ISC, CC0-1.0, Unlicense
+          # Logback is dual-licensed EPL-2.0 OR LGPL-2.1; we use it under EPL.
+          # GitHub reports that as EPL AND LGPL. jakarta.xml.bind-api is
+          # BSD-3-Clause plus a ScanCode export-compliance marker.
+          allow-dependencies-licenses: >-
+            pkg:maven/ch.qos.logback/logback-classic,
+            pkg:maven/ch.qos.logback/logback-core,
+            pkg:maven/jakarta.xml.bind/jakarta.xml.bind-api
           retry-on-snapshot-warnings: true
           comment-summary-in-pr: on-failure
 

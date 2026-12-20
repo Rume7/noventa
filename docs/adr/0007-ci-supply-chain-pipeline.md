@@ -27,7 +27,7 @@ Some parts of that flow do not fit this service yet:
   - Dependabot updates all three.
 - **Security scans.**
   - CodeQL (`security-extended`) runs on Java and on the workflows, and Gitleaks scans the full history.
-  - Dependency review fails a pull request that adds a dependency with a high or critical CVE, or a license outside the allowlist (Apache, MIT, BSD, EPL, ISC, CC0, Unlicense).
+  - Dependency review fails a pull request that adds a dependency with a high or critical CVE, or a license outside the allowlist (Apache, MIT, BSD, EPL, ISC, CC0, Unlicense). Logback (`logback-classic`, `logback-core`) is excepted because it is dual-licensed EPL-2.0 OR LGPL-2.1 and is used under EPL. `jakarta.xml.bind-api` is excepted because GitHub reports BSD-3-Clause plus a ScanCode export-compliance marker.
   - The resolved Maven graph is submitted, so Dependabot alerts cover transitive dependencies.
 - **Image path on `main`.**
   1. Push to GHCR as `sha-<commit>`.
