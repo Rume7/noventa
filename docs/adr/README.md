@@ -11,6 +11,7 @@ Each record captures one decision that is expensive to reverse: the context, wha
 | [0005](0005-maven-wrapper-3-9-for-intellij.md) | Keep the Maven wrapper on 3.9.x | Accepted |
 | [0006](0006-swagger-ui-local-only.md) | Serve Swagger UI and the OpenAPI spec only with the `local` profile | Accepted |
 | [0007](0007-ci-supply-chain-pipeline.md) | Staged CI with a signed, verified image promotion on `main` | Accepted |
+| [0008](0008-jwt-auth-with-keycloak-roles.md) | Require Keycloak-issued JWTs and authorize by realm role | Accepted |
 
 ## Template
 

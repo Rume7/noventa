@@ -12,6 +12,15 @@ spring:
       add-mappings: false
   mvc:
     throw-exception-if-no-handler-found: true
+  # Tokens must be signed by a key from the JWK set, come from this issuer, and name this audience.
+  # The defaults match the local Keycloak in compose.yaml; set all three in every other environment.
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: "${NOVENTA_JWT_ISSUER_URI:http://localhost:8080/realms/noventa}"
+          jwk-set-uri: "${NOVENTA_JWT_JWK_SET_URI:http://localhost:8080/realms/noventa/protocol/openid-connect/certs}"
+          audiences: "${NOVENTA_JWT_AUDIENCE:noventa-api}"
 springdoc:
   api-docs:
     enabled: false

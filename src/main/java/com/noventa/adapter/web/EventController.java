@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -38,7 +39,9 @@ public class EventController {
       summary = "Record one event",
       description =
           "Validates one JSON object (UTF-8, at most 2048 bytes, Content-Length required) and"
-              + " appends one row with a UTC timestamp. Not idempotent.")
+              + " appends one row with a UTC timestamp. Not idempotent. Requires the event-writer"
+              + " role. Nothing about the caller is stored.",
+      security = @SecurityRequirement(name = ApiDocsConfig.BEARER))
   @io.swagger.v3.oas.annotations.parameters.RequestBody(
       required = true,
       content =
@@ -74,6 +77,14 @@ public class EventController {
         description =
             "`invalid json`, `body must be an object`, `unexpected fields: <keys>`,"
                 + " `<field> is invalid`, or a click_out / view rule.",
+        content = @Content(mediaType = "text/plain", schema = @Schema(type = "string"))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "`unauthorized`: no token, or an invalid or expired token.",
+        content = @Content(mediaType = "text/plain", schema = @Schema(type = "string"))),
+    @ApiResponse(
+        responseCode = "403",
+        description = "`forbidden`: the token does not have the event-writer role.",
         content = @Content(mediaType = "text/plain", schema = @Schema(type = "string"))),
     @ApiResponse(
         responseCode = "413",

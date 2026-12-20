@@ -4,12 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.noventa.NoventaApplication;
+import com.noventa.TestJwts;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,27 +30,30 @@ class ApiDocsServerIT {
   private ConfigurableApplicationContext context;
   private HttpClient client;
   private String base;
+  private TestJwts jwts;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
+    jwts = new TestJwts();
     SpringApplication app = new SpringApplication(NoventaApplication.class);
     app.setRegisterShutdownHook(false);
-    context =
-        app.run(
-            "--server.port=0",
-            "--server.address=127.0.0.1",
-            "--spring.profiles.active=local",
-            "--noventa.events-db=" + root.resolve("events.sqlite").toAbsolutePath());
+    List<String> args = new ArrayList<>(jwts.serverArgs());
+    args.add("--server.port=0");
+    args.add("--server.address=127.0.0.1");
+    args.add("--spring.profiles.active=local");
+    args.add("--noventa.events-db=" + root.resolve("events.sqlite").toAbsolutePath());
+    context = app.run(args.toArray(String[]::new));
     int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
     base = "http://127.0.0.1:" + port;
     client = HttpClient.newHttpClient();
   }
 
   @AfterEach
-  void tearDown() {
+  void tearDown() throws Exception {
     if (context != null) {
       context.close();
     }
+    jwts.close();
   }
 
   @Test
@@ -59,6 +65,8 @@ class ApiDocsServerIT {
     assertTrue(response.body().contains("\"/api/events\""));
     assertTrue(response.body().contains("\"title\":\"Noventa\""));
     assertTrue(response.body().contains("\"session_id\""));
+    assertTrue(response.body().contains("\"/api/events/stats\""));
+    assertTrue(response.body().contains("\"bearer-jwt\""));
   }
 
   @Test
@@ -103,6 +111,7 @@ class ApiDocsServerIT {
             {"session_id":"session-1234","party":"family","energy":"done","trigger":"ask","place_id":"place_a","alternative_id":null,"action":"view"}
             """);
     assertEquals(204, view.statusCode());
+    assertEquals(401, sendWithoutToken("GET", "/api/events/stats").statusCode());
     assertEquals(405, send("GET", "/api/events", null).statusCode());
     assertEquals(405, send("POST", "/v3/api-docs", "{}").statusCode());
     HttpResponse<String> unknown = send("GET", "/", null);
@@ -110,8 +119,17 @@ class ApiDocsServerIT {
     assertEquals("not found", unknown.body());
   }
 
+  private HttpResponse<String> sendWithoutToken(String method, String path) throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create(base + path))
+            .method(method, HttpRequest.BodyPublishers.noBody())
+            .build();
+    return client.send(request, HttpResponse.BodyHandlers.ofString());
+  }
+
   private HttpResponse<String> send(String method, String path, String body) throws Exception {
     HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + path));
+    request.header("Authorization", "Bearer " + jwts.token("event-writer"));
     if (body == null) {
       request.method(method, HttpRequest.BodyPublishers.noBody());
     } else {

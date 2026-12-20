@@ -1,22 +1,22 @@
 # Noventa
 
-Noventa is the event backend for the Noventa client app. It accepts `POST /api/events`, validates each event strictly, and appends it to a SQLite log for offline analysis. It is a Spring Boot 4.1.4 service on Java 25.
+Noventa is the event backend for the Noventa client app. It accepts `POST /api/events`, validates each event strictly, and appends it to a SQLite log for offline analysis. Operators read aggregate counts from `GET /api/events/stats`. Every request needs a JWT from Keycloak, and access is decided by realm role. It is a Spring Boot 4.1.4 service on Java 25.
 
 ## Documentation
 
 | Document | What it covers |
 |---|---|
 | [Architecture](docs/architecture.md) | Purpose, drivers, building blocks, runtime flow, data model, deployment, risks, and the evolution plan |
-| [HTTP API](docs/api.md) | Fields, validation rules, status codes, and examples for `POST /api/events` |
-| [Decision records](docs/adr/README.md) | Why hexagonal, SQLite, Spring Boot 4 on Java 25, the strict HTTP contract, the Maven 3.9 pin, and local-only Swagger UI |
+| [HTTP API](docs/api.md) | Authentication, fields, validation rules, status codes, and examples for both endpoints |
+| [Decision records](docs/adr/README.md) | Why hexagonal, SQLite, Spring Boot 4 on Java 25, the strict HTTP contract, the Maven 3.9 pin, local-only Swagger UI, the CI pipeline, and JWT auth with Keycloak roles |
 
 ## Layout
 
 ```text
 src/main/java/com/noventa
 ├── domain/event          Event and EventValidator (pure Java)
-├── application           RecordEvent use case and the EventStore port
-├── adapter/web           HTTP contract, body handling, JSON parsing, OpenAPI docs
+├── application           RecordEvent and ReadEventStats use cases and the EventStore port
+├── adapter/web           HTTP contract, security, body handling, JSON parsing, OpenAPI docs
 ├── adapter/persistence   SQLite implementation of EventStore
 └── config                Spring wiring
 ```
@@ -25,19 +25,25 @@ Dependencies point inward: adapters depend on `application`, which depends on `d
 
 ## Run locally
 
-Requires Temurin 25. The Maven wrapper downloads Maven 3.9.16.
+Requires Temurin 25 and Docker. The Maven wrapper downloads Maven 3.9.16. `./mvnw verify` does not need Keycloak; the tests sign their own tokens.
 
 ```text
 ./mvnw verify
+docker compose up --wait keycloak
 java -jar target/noventa.jar
 ```
+
+`compose.yaml` runs Keycloak on <http://localhost:8080> (admin console login `admin` / `admin`) with the `noventa` realm, its clients, and three dev users: `visitor`, `analyst`, and `admin`, each with the same password as the username. These credentials are for local development only. [Getting a token locally](docs/api.md#getting-a-token-locally) shows how to call the API.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `4173` | HTTP port; the server binds `0.0.0.0` |
 | `EVENTS_DB` | `data/events.sqlite` | SQLite file; parent folders are created |
+| `NOVENTA_JWT_ISSUER_URI` | `http://localhost:8080/realms/noventa` | Required `iss` of every token |
+| `NOVENTA_JWT_JWK_SET_URI` | `http://localhost:8080/realms/noventa/protocol/openid-connect/certs` | Where the signing keys are fetched |
+| `NOVENTA_JWT_AUDIENCE` | `noventa-api` | Required entry in `aud` |
 
-`.env` holds local values for these variables and is gitignored. Nothing in this service needs a secret.
+Set all three `NOVENTA_JWT_*` variables outside local development. `.env` holds local values and is gitignored. The service itself holds no secret: it only needs the issuer's public keys.
 
 ## Try it in Swagger UI
 
@@ -48,14 +54,18 @@ java -jar target/noventa.jar --spring.profiles.active=local
 SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 ```
 
-Open <http://127.0.0.1:4173/swagger-ui.html>, expand `POST /api/events`, pick the `view` or `click_out` example, then use **Try it out** and **Execute**. A stored event answers `204`. The spec is at `/v3/api-docs`. See [ADR 0006](docs/adr/0006-swagger-ui-local-only.md).
+Get a token (see [Getting a token locally](docs/api.md#getting-a-token-locally)), open <http://127.0.0.1:4173/swagger-ui.html>, select **Authorize**, and paste it. Expand `POST /api/events`, pick the `view` or `click_out` example, then use **Try it out** and **Execute**. A stored event answers `204`. The spec is at `/v3/api-docs`. See [ADR 0006](docs/adr/0006-swagger-ui-local-only.md).
 
 ## Docker
 
 ```text
 docker build -t noventa .
-docker run --rm -p 4173:4173 -v noventa-data:/app/data noventa
+docker run --rm -p 4173:4173 -v noventa-data:/app/data \
+  -e NOVENTA_JWT_JWK_SET_URI=http://host.docker.internal:8080/realms/noventa/protocol/openid-connect/certs \
+  noventa
 ```
+
+Inside the container, `localhost` is the container itself, so point the JWK set at the host's Keycloak. Leave the issuer as is: it must match the `iss` that Keycloak writes into tokens, which is `http://localhost:8080/realms/noventa`.
 
 Mount a volume on `/app/data`, or events are lost when the container is replaced. Run a single instance only: SQLite supports one writer.
 

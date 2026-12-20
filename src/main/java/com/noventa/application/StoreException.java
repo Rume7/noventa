@@ -1,6 +1,6 @@
 package com.noventa.application;
 
-/** The store could not append the event. */
+/** The store could not append or read events. */
 public final class StoreException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
