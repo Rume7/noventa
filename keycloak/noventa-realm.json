@@ -1,0 +1,153 @@
+{
+  "realm": "noventa",
+  "enabled": true,
+  "sslRequired": "external",
+  "accessTokenLifespan": 300,
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "event-writer", "description": "Post events to POST /api/events." },
+      { "name": "analyst", "description": "Read aggregate counts from GET /api/events/stats." },
+      { "name": "admin", "description": "Operate Noventa. Reads stats." }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "noventa-app",
+      "name": "Curio client app (signed-in users)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:5173/*"],
+      "webOrigins": ["http://localhost:5173"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "noventa-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "noventa-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "noventa-bff",
+      "name": "Client app backend (posts events for anonymous visitors)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "noventa-bff-dev-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "noventa-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "noventa-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "noventa-service",
+      "name": "Internal service that posts events",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "noventa-service-dev-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "noventa-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "noventa-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "noventa-dev",
+      "name": "Local development only: password grant for the dev users",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "noventa-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "noventa-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-noventa-bff",
+      "enabled": true,
+      "serviceAccountClientId": "noventa-bff",
+      "realmRoles": ["event-writer"]
+    },
+    {
+      "username": "service-account-noventa-service",
+      "enabled": true,
+      "serviceAccountClientId": "noventa-service",
+      "realmRoles": ["event-writer"]
+    },
+    {
+      "username": "visitor",
+      "enabled": true,
+      "email": "visitor@noventa.test",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Visitor",
+      "credentials": [{ "type": "password", "value": "visitor", "temporary": false }],
+      "realmRoles": ["event-writer"]
+    },
+    {
+      "username": "analyst",
+      "enabled": true,
+      "email": "analyst@noventa.test",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Analyst",
+      "credentials": [{ "type": "password", "value": "analyst", "temporary": false }],
+      "realmRoles": ["analyst"]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "email": "admin@noventa.test",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Admin",
+      "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
+      "realmRoles": ["admin"]
+    }
+  ]
+}

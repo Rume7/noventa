@@ -2,10 +2,13 @@
   "openapi" : "3.1.0",
   "info" : {
     "title" : "Noventa",
-    "description" : "Noventa event server. One endpoint, POST /api/events, appends one validated event to the event log. Every other request answers 404 or 405.",
+    "description" : "Noventa event server. POST /api/events appends one validated event to the event log; GET /api/events/stats returns aggregate counts. Every request needs a Keycloak access token: use Authorize and paste one. Every other request answers 404 or 405.",
     "version" : "1.0.0"
   },
   "tags" : [ {
+    "name" : "stats",
+    "description" : "Aggregate counts for analysts and admins."
+  }, {
     "name" : "events",
     "description" : "Record suggestion events."
   } ],
@@ -14,7 +17,7 @@
       "post" : {
         "tags" : [ "events" ],
         "summary" : "Record one event",
-        "description" : "Validates one JSON object (UTF-8, at most 2048 bytes, Content-Length required) and appends one row with a UTC timestamp. Not idempotent.",
+        "description" : "Validates one JSON object (UTF-8, at most 2048 bytes, Content-Length required) and appends one row with a UTC timestamp. Not idempotent. Requires the event-writer role. Nothing about the caller is stored.",
         "operationId" : "handleEvent",
         "requestBody" : {
           "content" : {
@@ -69,6 +72,26 @@
               }
             }
           },
+          "401" : {
+            "description" : "`unauthorized`: no token, or an invalid or expired token.",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "`forbidden`: the token does not have the event-writer role.",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
           "413" : {
             "description" : "`body too large`: Content-Length over 2048, or a chunked body.",
             "content" : {
@@ -89,7 +112,63 @@
               }
             }
           }
-        }
+        },
+        "security" : [ {
+          "bearer-jwt" : [ ]
+        } ]
+      }
+    },
+    "/api/events/stats" : {
+      "get" : {
+        "tags" : [ "stats" ],
+        "summary" : "Count events",
+        "description" : "Totals by action, party, energy, and trigger. Never returns rows, session ids, click ids, or place ids. Requires the analyst or admin role.",
+        "operationId" : "stats",
+        "responses" : {
+          "200" : {
+            "description" : "Current counts.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EventStats"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "`unauthorized`: no token, or an invalid or expired token.",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "`forbidden`: the token has neither the analyst nor the admin role.",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "`could not read`, or `server error`.",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer-jwt" : [ ]
+        } ]
       }
     }
   },
@@ -142,6 +221,52 @@
           }
         },
         "required" : [ "action", "alternative_id", "energy", "party", "place_id", "session_id", "trigger" ]
+      },
+      "EventStats" : {
+        "type" : "object",
+        "description" : "Aggregate event counts.",
+        "properties" : {
+          "total" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "by_action" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          },
+          "by_party" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          },
+          "by_energy" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          },
+          "by_trigger" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes" : {
+      "bearer-jwt" : {
+        "type" : "http",
+        "description" : "Access token from the noventa realm. Roles: event-writer posts events; analyst or admin reads stats.",
+        "scheme" : "bearer",
+        "bearerFormat" : "JWT"
       }
     }
   }

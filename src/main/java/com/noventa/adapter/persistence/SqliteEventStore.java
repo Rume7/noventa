@@ -1,16 +1,19 @@
 package com.noventa.adapter.persistence;
 
+import com.noventa.application.EventCounts;
 import com.noventa.application.StoreException;
 import com.noventa.application.port.outbound.EventStore;
 import com.noventa.domain.event.Event;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Map;
+import java.util.TreeMap;
 import javax.sql.DataSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** SQLite event log. One table, append only. */
+/** SQLite event log. One table, append only, with aggregate counts. */
 public final class SqliteEventStore implements EventStore, AutoCloseable {
   private static final String SCHEMA =
       """
@@ -73,6 +76,42 @@ public final class SqliteEventStore implements EventStore, AutoCloseable {
         throw new StoreException("could not record", error);
       }
     }
+  }
+
+  @Override
+  public EventCounts counts() {
+    if (closed) {
+      throw new StoreException("store closed");
+    }
+    synchronized (writeLock) {
+      try {
+        Long total = jdbc.queryForObject("select count(*) from events", Long.class);
+        return new EventCounts(
+            total == null ? 0 : total,
+            countBy("action"),
+            countBy("party"),
+            countBy("energy"),
+            countBy("trigger"));
+      } catch (DataAccessException error) {
+        throw new StoreException("could not read", error);
+      }
+    }
+  }
+
+  // column is always one of the fixed names above, never caller input.
+  private Map<String, Long> countBy(String column) {
+    Map<String, Long> counts = new TreeMap<>();
+    jdbc.query(
+        "select "
+            + column
+            + ", count(*) from events where "
+            + column
+            + " is not null group by "
+            + column,
+        row -> {
+          counts.put(row.getString(1), row.getLong(2));
+        });
+    return counts;
   }
 
   @Override

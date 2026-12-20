@@ -202,16 +202,28 @@ jobs:
           java-version: "25"
           cache: maven
 
+      # Keycloak boots while Maven runs; HttpCheck needs it, the *IT tests do not.
+      - name: Start Keycloak
+        run: docker compose up --detach keycloak
+
       # Unit tests, *IT server tests, the docs/openapi.json contract diff, and
       # the JaCoCo coverage floor over both.
       - name: Verify
         run: ./mvnw -B verify
 
-      - name: Run HttpCheck against the packaged jar
+      - name: Run HttpCheck against the packaged jar with a Keycloak token
         env:
           PORT: "4173"
           EVENTS_DB: ${{ runner.temp }}/events.sqlite
         run: |
+          docker compose up --wait keycloak
+          NOVENTA_TOKEN="$(curl -fsS \
+            -d grant_type=client_credentials \
+            -d client_id=noventa-bff \
+            -d client_secret=noventa-bff-dev-secret \
+            http://localhost:8080/realms/noventa/protocol/openid-connect/token | jq -r .access_token)"
+          echo "::add-mask::$NOVENTA_TOKEN"
+          export NOVENTA_TOKEN
           java -jar target/noventa.jar > "$RUNNER_TEMP/server.log" 2>&1 &
           server=$!
           trap 'kill "$server"' EXIT
@@ -219,6 +231,10 @@ jobs:
             cat "$RUNNER_TEMP/server.log"
             exit 1
           fi
+
+      - name: Keycloak logs
+        if: failure()
+        run: docker compose logs keycloak
 
       - name: Upload test and coverage reports
         if: always()

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.noventa.NoventaApplication;
+import com.noventa.TestJwts;
 import com.noventa.adapter.persistence.SqliteEventStore;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -30,6 +31,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 class EventServerIT {
   private static final Pattern TS =
@@ -41,26 +44,155 @@ class EventServerIT {
   private SqliteEventStore store;
   private ConfigurableApplicationContext context;
   private int port;
+  private TestJwts jwts;
+  private String writerToken;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
+    jwts = new TestJwts();
+    writerToken = jwts.token("event-writer");
     dbPath = root.resolve("nested").resolve("events.sqlite");
     SpringApplication app = new SpringApplication(NoventaApplication.class);
     app.setRegisterShutdownHook(false);
-    context =
-        app.run(
-            "--server.port=0",
-            "--server.address=127.0.0.1",
-            "--noventa.events-db=" + dbPath.toAbsolutePath());
+    List<String> args = new ArrayList<>(jwts.serverArgs());
+    args.add("--server.port=0");
+    args.add("--server.address=127.0.0.1");
+    args.add("--noventa.events-db=" + dbPath.toAbsolutePath());
+    context = app.run(args.toArray(String[]::new));
     store = context.getBean(SqliteEventStore.class);
     port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
   }
 
   @AfterEach
-  void tearDown() {
+  void tearDown() throws Exception {
     if (context != null) {
       context.close();
     }
+    jwts.close();
+  }
+
+  @Test
+  void missingTokenIs401() throws Exception {
+    Exchange response = exchange("POST", "/api/events", bytes(viewJson()), null);
+    assertEquals(401, response.status);
+    assertEquals("unauthorized", text(response.body));
+    assertEquals("Bearer", response.headers.get("www-authenticate"));
+    assertEquals("text/plain;charset=utf-8", contentType(response));
+    assertEquals("no-store", response.headers.get("cache-control"));
+    assertEquals(List.of(), rows());
+  }
+
+  @Test
+  void invalidTokensAre401() throws Exception {
+    Map<String, String> tokens = new LinkedHashMap<>();
+    tokens.put("garbage", "not-a-jwt");
+    tokens.put("expired", jwts.expiredToken("event-writer"));
+    tokens.put(
+        "issuer", jwts.tokenFromIssuer("https://elsewhere.test/realms/noventa", "event-writer"));
+    tokens.put("audience", jwts.tokenForAudience("another-api", "event-writer"));
+    tokens.put("signature", jwts.tokenSignedByAnotherKey("event-writer"));
+    for (Map.Entry<String, String> token : tokens.entrySet()) {
+      Exchange response = exchange("POST", "/api/events", bytes(viewJson()), token.getValue());
+      assertEquals(401, response.status, token.getKey());
+      assertEquals("unauthorized", text(response.body), token.getKey());
+      assertTrue(
+          response.headers.get("www-authenticate").startsWith("Bearer error=\"invalid_token\""),
+          token.getKey());
+    }
+    assertEquals(List.of(), rows());
+  }
+
+  @Test
+  void wrongRoleIs403() throws Exception {
+    Exchange analyst =
+        exchange("POST", "/api/events", bytes(viewJson()), jwts.token("analyst", "admin"));
+    Exchange noRoles = exchange("POST", "/api/events", bytes(viewJson()), jwts.token());
+    Exchange writerStats = exchange("GET", "/api/events/stats", null, writerToken);
+    for (Exchange response : List.of(analyst, noRoles, writerStats)) {
+      assertEquals(403, response.status);
+      assertEquals("forbidden", text(response.body));
+      assertTrue(response.headers.get("www-authenticate").contains("insufficient_scope"));
+      assertEquals("no-store", response.headers.get("cache-control"));
+    }
+    assertEquals(List.of(), rows());
+  }
+
+  @Test
+  void rejectedBodyIsDrainedSoTheConnectionStaysUsable() throws Exception {
+    byte[] event = bytes(viewJson());
+    String first =
+        "POST /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+            + "Content-Length: "
+            + event.length
+            + "\r\n\r\n";
+    String second =
+        "POST /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+            + "Authorization: Bearer "
+            + writerToken
+            + "\r\nContent-Type: application/json\r\nContent-Length: "
+            + event.length
+            + "\r\n\r\n";
+    try (Socket socket = new Socket("127.0.0.1", port)) {
+      socket.setSoTimeout(5000);
+      OutputStream out = socket.getOutputStream();
+      out.write(first.getBytes(StandardCharsets.US_ASCII));
+      out.write(event);
+      out.write(second.getBytes(StandardCharsets.US_ASCII));
+      out.write(event);
+      out.flush();
+      String raw = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+      int unauthorized = raw.indexOf("HTTP/1.1 401");
+      int created = raw.indexOf("HTTP/1.1 204");
+      assertTrue(unauthorized >= 0, raw);
+      assertTrue(created > unauthorized, raw);
+    }
+    assertEquals(1, rows().size());
+  }
+
+  @Test
+  void statsCountsEventsForAnalystsAndAdmins() throws Exception {
+    assertEquals(204, postEvent(viewJson()).status);
+    assertEquals(
+        204,
+        postEvent(
+                """
+                {"session_id":"session-1234","party":"family","energy":"done","trigger":"ask","place_id":"place_a","alternative_id":"card_a","action":"click_out","click_id":"click-1234"}
+                """)
+            .status);
+    for (String role : List.of("analyst", "admin")) {
+      Exchange response = exchange("GET", "/api/events/stats", null, jwts.token(role));
+      assertEquals(200, response.status, role);
+      assertEquals("no-store", response.headers.get("cache-control"), role);
+      JsonNode stats = JsonMapper.builder().build().readTree(text(response.body));
+      assertEquals(2, stats.get("total").asLong());
+      assertEquals(1, stats.get("by_action").get("view").asLong());
+      assertEquals(1, stats.get("by_action").get("click_out").asLong());
+      assertEquals(2, stats.get("by_party").get("family").asLong());
+      assertEquals(2, stats.get("by_energy").get("done").asLong());
+      assertEquals(2, stats.get("by_trigger").get("ask").asLong());
+      assertEquals(
+          List.of("by_action", "by_energy", "by_party", "by_trigger", "total"),
+          stats.propertyNames().stream().sorted().toList());
+    }
+  }
+
+  @Test
+  void statsAllowsGetOnly() throws Exception {
+    String analyst = jwts.token("analyst");
+    Exchange post = exchange("POST", "/api/events/stats", bytes("{}"), analyst);
+    Exchange delete = exchange("DELETE", "/api/events/stats", null, analyst);
+    assertEquals(405, post.status);
+    assertEquals("method not allowed", text(post.body));
+    assertEquals(405, delete.status);
+  }
+
+  @Test
+  void statsWithAClosedStoreIs500() throws Exception {
+    store.close();
+    Exchange response = exchange("GET", "/api/events/stats", null, jwts.token("analyst"));
+    assertEquals(500, response.status);
+    assertEquals("could not read", text(response.body));
+    assertEquals("no-store", response.headers.get("cache-control"));
   }
 
   @Test
@@ -231,10 +363,15 @@ class EventServerIT {
   }
 
   private Exchange postEvent(String body) throws Exception {
-    return exchange("POST", "/api/events", body.getBytes(StandardCharsets.UTF_8));
+    return exchange("POST", "/api/events", bytes(body));
   }
 
   private Exchange exchange(String method, String path, byte[] body) throws Exception {
+    return exchange(method, path, body, writerToken);
+  }
+
+  private Exchange exchange(String method, String path, byte[] body, String token)
+      throws Exception {
     try (Socket socket = new Socket("127.0.0.1", port)) {
       socket.setSoTimeout(5000);
       OutputStream out = socket.getOutputStream();
@@ -242,6 +379,9 @@ class EventServerIT {
       request.append(method).append(' ').append(path).append(" HTTP/1.1\r\n");
       request.append("Host: 127.0.0.1:").append(port).append("\r\n");
       request.append("Connection: close\r\n");
+      if (token != null) {
+        request.append("Authorization: Bearer ").append(token).append("\r\n");
+      }
       if (body != null) {
         request.append("Content-Type: application/json\r\n");
         request.append("Content-Length: ").append(body.length).append("\r\n");
@@ -338,6 +478,10 @@ class EventServerIT {
     return """
     {"session_id":"session-1234","party":"family","energy":"done","trigger":"ask","place_id":"place_a","alternative_id":null,"action":"view"}
     """;
+  }
+
+  private static byte[] bytes(String body) {
+    return body.getBytes(StandardCharsets.UTF_8);
   }
 
   private static String text(byte[] body) {

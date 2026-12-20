@@ -1,7 +1,9 @@
 package com.noventa.config;
 
 import com.noventa.adapter.persistence.SqliteEventStore;
+import com.noventa.application.EventStatsService;
 import com.noventa.application.RecordEventService;
+import com.noventa.application.port.inbound.ReadEventStats;
 import com.noventa.application.port.inbound.RecordEvent;
 import com.noventa.application.port.outbound.EventStore;
 import java.io.IOException;
@@ -43,5 +45,10 @@ class NoventaConfig {
   @Bean
   RecordEvent recordEvent(EventStore store) {
     return new RecordEventService(store);
+  }
+
+  @Bean
+  ReadEventStats readEventStats(EventStore store) {
+    return new EventStatsService(store);
   }
 }
