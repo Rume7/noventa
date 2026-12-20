@@ -4,6 +4,9 @@ import com.noventa.application.EventCounts;
 import com.noventa.application.StoreException;
 import com.noventa.application.port.outbound.EventStore;
 import com.noventa.domain.event.Event;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -36,11 +39,27 @@ public final class SqliteEventStore implements EventStore, AutoCloseable {
   private final JdbcTemplate jdbc;
   private final DataSource dataSource;
   private final Object writeLock = new Object();
+  private final Timer writes;
+  private final Counter writeFailures;
+  private final Counter readFailures;
   private volatile boolean closed;
 
-  public SqliteEventStore(JdbcTemplate jdbc, DataSource dataSource) {
+  public SqliteEventStore(JdbcTemplate jdbc, DataSource dataSource, MeterRegistry registry) {
     this.jdbc = jdbc;
     this.dataSource = dataSource;
+    this.writes =
+        Timer.builder("noventa.store.writes")
+            .description("Successful event inserts, including the wait for the write lock")
+            .register(registry);
+    this.writeFailures = failures(registry, "write");
+    this.readFailures = failures(registry, "read");
+  }
+
+  private static Counter failures(MeterRegistry registry, String operation) {
+    return Counter.builder("noventa.store.failures")
+        .description("Store operations that threw StoreException")
+        .tag("operation", operation)
+        .register(registry);
   }
 
   public void init() {
@@ -49,6 +68,17 @@ public final class SqliteEventStore implements EventStore, AutoCloseable {
 
   @Override
   public void insert(Event event) {
+    Timer.Sample sample = Timer.start();
+    try {
+      append(event);
+    } catch (StoreException error) {
+      writeFailures.increment();
+      throw error;
+    }
+    sample.stop(writes);
+  }
+
+  private void append(Event event) {
     if (closed) {
       throw new StoreException("store closed");
     }
@@ -80,6 +110,15 @@ public final class SqliteEventStore implements EventStore, AutoCloseable {
 
   @Override
   public EventCounts counts() {
+    try {
+      return read();
+    } catch (StoreException error) {
+      readFailures.increment();
+      throw error;
+    }
+  }
+
+  private EventCounts read() {
     if (closed) {
       throw new StoreException("store closed");
     }

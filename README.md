@@ -8,7 +8,7 @@ Noventa is the event backend for the Noventa client app. It accepts `POST /api/e
 |---|---|
 | [Architecture](docs/architecture.md) | Purpose, drivers, building blocks, runtime flow, data model, deployment, risks, and the evolution plan |
 | [HTTP API](docs/api.md) | Authentication, fields, validation rules, status codes, and examples for both endpoints |
-| [Decision records](docs/adr/README.md) | Why hexagonal, SQLite, Spring Boot 4 on Java 25, the strict HTTP contract, the Maven 3.9 pin, local-only Swagger UI, the CI pipeline, and JWT auth with Keycloak roles |
+| [Decision records](docs/adr/README.md) | Why hexagonal, SQLite, Spring Boot 4 on Java 25, the strict HTTP contract, the Maven 3.9 pin, local-only Swagger UI, the CI pipeline, JWT auth with Keycloak roles, and the private management port |
 
 ## Layout
 
@@ -42,8 +42,37 @@ java -jar target/noventa.jar
 | `NOVENTA_JWT_ISSUER_URI` | `http://localhost:8080/realms/noventa` | Required `iss` of every token |
 | `NOVENTA_JWT_JWK_SET_URI` | `http://localhost:8080/realms/noventa/protocol/openid-connect/certs` | Where the signing keys are fetched |
 | `NOVENTA_JWT_AUDIENCE` | `noventa-api` | Required entry in `aud` |
+| `MANAGEMENT_PORT` | `9464` | Private port for health probes and Prometheus metrics |
 
 Set all three `NOVENTA_JWT_*` variables outside local development. `.env` holds local values and is gitignored. The service itself holds no secret: it only needs the issuer's public keys.
+
+## Health and metrics
+
+Health and metrics are served on the management port (`9464`), not the API port, and need no token. Keep that port private: never route it through the public proxy. See [ADR 0009](docs/adr/0009-private-management-port.md).
+
+| Path | Use |
+|---|---|
+| `/actuator/health/liveness` | Liveness probe: the process is running. |
+| `/actuator/health/readiness` | Readiness probe: the database answers and Keycloak's signing keys can be fetched. `503` when either fails. |
+| `/actuator/health` | Both groups' components. |
+| `/actuator/prometheus` | Prometheus scrape: JVM, HTTP server, and Noventa metrics. |
+
+Noventa's own metrics:
+
+| Metric | Labels |
+|---|---|
+| `noventa_events_stored_total` | `action`, `trigger` |
+| `noventa_events_rejected_total` | `reason`: `json`, `not_object`, `unknown_fields`, `invalid_field`, `action_rule`, `too_large` |
+| `noventa_auth_failures_total` | `status`: `401`, `403` |
+| `noventa_store_failures_total` | `operation`: `write`, `read` |
+| `noventa_store_writes_seconds` | none (timer: count, sum, max) |
+
+Labels come only from closed sets; session, click, and place ids never appear.
+
+```text
+curl -s http://127.0.0.1:9464/actuator/health/readiness
+curl -s http://127.0.0.1:9464/actuator/prometheus | grep ^noventa_
+```
 
 ## Try it in Swagger UI
 
@@ -60,7 +89,7 @@ Get a token (see [Getting a token locally](docs/api.md#getting-a-token-locally))
 
 ```text
 docker build -t noventa .
-docker run --rm -p 4173:4173 -v noventa-data:/app/data \
+docker run --rm -p 4173:4173 -p 127.0.0.1:9464:9464 -v noventa-data:/app/data \
   -e NOVENTA_JWT_JWK_SET_URI=http://host.docker.internal:8080/realms/noventa/protocol/openid-connect/certs \
   noventa
 ```

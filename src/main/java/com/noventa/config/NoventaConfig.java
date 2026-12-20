@@ -6,6 +6,7 @@ import com.noventa.application.RecordEventService;
 import com.noventa.application.port.inbound.ReadEventStats;
 import com.noventa.application.port.inbound.RecordEvent;
 import com.noventa.application.port.outbound.EventStore;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,8 +37,8 @@ class NoventaConfig {
   }
 
   @Bean
-  SqliteEventStore eventStore(JdbcTemplate jdbc, DataSource dataSource) {
-    SqliteEventStore store = new SqliteEventStore(jdbc, dataSource);
+  SqliteEventStore eventStore(JdbcTemplate jdbc, DataSource dataSource, MeterRegistry registry) {
+    SqliteEventStore store = new SqliteEventStore(jdbc, dataSource, registry);
     store.init();
     return store;
   }

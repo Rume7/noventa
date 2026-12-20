@@ -231,6 +231,13 @@ jobs:
             cat "$RUNNER_TEMP/server.log"
             exit 1
           fi
+          # Readiness includes the database and Keycloak's key set.
+          if ! curl -fsS http://127.0.0.1:9464/actuator/health/readiness; then
+            cat "$RUNNER_TEMP/server.log"
+            exit 1
+          fi
+          curl -fsS -o "$RUNNER_TEMP/metrics.txt" http://127.0.0.1:9464/actuator/prometheus
+          grep -q '^noventa_events_stored_total{' "$RUNNER_TEMP/metrics.txt"
 
       - name: Keycloak logs
         if: failure()

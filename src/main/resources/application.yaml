@@ -21,6 +21,28 @@ spring:
           issuer-uri: "${NOVENTA_JWT_ISSUER_URI:http://localhost:8080/realms/noventa}"
           jwk-set-uri: "${NOVENTA_JWT_JWK_SET_URI:http://localhost:8080/realms/noventa/protocol/openid-connect/certs}"
           audiences: "${NOVENTA_JWT_AUDIENCE:noventa-api}"
+# Health and metrics live on their own port, with no token and no ContractFilter rules. Never route
+# it through the public proxy; probes and the Prometheus scraper reach it on the private network.
+management:
+  server:
+    port: "${MANAGEMENT_PORT:9464}"
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-components: always
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,jwks
+  metrics:
+    tags:
+      application: noventa
 springdoc:
   api-docs:
     enabled: false

@@ -29,9 +29,11 @@ public class EventController {
   static final int MAX_BODY = 2048;
 
   private final RecordEvent recordEvent;
+  private final WebMetrics metrics;
 
-  public EventController(RecordEvent recordEvent) {
+  EventController(RecordEvent recordEvent, WebMetrics metrics) {
     this.recordEvent = recordEvent;
+    this.metrics = metrics;
   }
 
   @PostMapping("/api/events")
@@ -114,6 +116,7 @@ public class EventController {
               .toString();
       parsed = Json.parse(text);
     } catch (CharacterCodingException | Json.JsonException error) {
+      metrics.rejected(WebMetrics.JSON);
       HttpResponses.plain(response, 400, "invalid json");
       return;
     }
@@ -125,9 +128,11 @@ public class EventController {
       return;
     }
     if (!result.ok()) {
+      metrics.rejected(WebMetrics.reason(result.error()));
       HttpResponses.plain(response, 400, result.error());
       return;
     }
+    metrics.stored(result.event());
     HttpResponses.empty(response, 204);
   }
 
@@ -135,6 +140,7 @@ public class EventController {
       throws IOException {
     if (request.getHeader("Transfer-Encoding") != null) {
       drainAndClose(request);
+      metrics.rejected(WebMetrics.TOO_LARGE);
       HttpResponses.plain(response, 413, "body too large");
       return null;
     }
@@ -146,10 +152,12 @@ public class EventController {
     try {
       length = Integer.parseInt(rawLength);
     } catch (NumberFormatException error) {
+      metrics.rejected(WebMetrics.JSON);
       HttpResponses.plain(response, 400, "invalid json");
       return null;
     }
     if (length < 0) {
+      metrics.rejected(WebMetrics.JSON);
       HttpResponses.plain(response, 400, "invalid json");
       return null;
     }
@@ -159,6 +167,7 @@ public class EventController {
       } else {
         drainAndClose(request);
       }
+      metrics.rejected(WebMetrics.TOO_LARGE);
       HttpResponses.plain(response, 413, "body too large");
       return null;
     }

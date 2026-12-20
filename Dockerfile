@@ -35,5 +35,6 @@ ENV PORT=4173
 ENV EVENTS_DB=/app/data/events.sqlite
 
 USER noventa
-EXPOSE 4173
+# 4173 is the API; 9464 serves health probes and Prometheus metrics and must stay private.
+EXPOSE 4173 9464
 ENTRYPOINT ["java", "--enable-native-access=ALL-UNNAMED", "-jar", "/app/noventa.jar"]
