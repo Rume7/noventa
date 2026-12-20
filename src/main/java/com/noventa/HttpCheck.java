@@ -40,10 +40,15 @@ public final class HttpCheck {
 
     HttpResponse<byte[]> unknown = post(client, base + "/api/events", UNKNOWN);
     if (unknown.statusCode() != 400) {
-      fail("unknown key returned " + unknown.statusCode() + ", expected 400: " + text(unknown.body()));
+      fail(
+          "unknown key returned "
+              + unknown.statusCode()
+              + ", expected 400: "
+              + text(unknown.body()));
     }
 
-    System.out.println("GET /api/events returned 405, valid view returned 204, unknown key returned 400");
+    System.out.println(
+        "GET /api/events returned 405, valid view returned 204, unknown key returned 400");
   }
 
   private static void waitUntilUp(HttpClient client, String base) throws InterruptedException {
@@ -55,7 +60,8 @@ public final class HttpCheck {
           return;
         }
       } catch (Exception error) {
-        lastError = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+        lastError =
+            error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
       }
       Thread.sleep(200);
     }
@@ -68,7 +74,8 @@ public final class HttpCheck {
     return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
   }
 
-  private static HttpResponse<byte[]> post(HttpClient client, String url, String body) throws Exception {
+  private static HttpResponse<byte[]> post(HttpClient client, String url, String body)
+      throws Exception {
     HttpRequest request =
         HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(5))

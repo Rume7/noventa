@@ -63,6 +63,33 @@ docker run --rm -p 4173:4173 -v noventa-data:/app/data noventa
 
 Mount a volume on `/app/data`, or events are lost when the container is replaced. Run a single instance only: SQLite supports one writer.
 
+The image runs as a non-root user (uid 10001) and uses Spring Boot's layered jar, so a code change rebuilds only the small application layer. Every commit on `main` is published, signed, as `ghcr.io/rume7/noventa:sha-<commit>`, and the newest one that passes every check is also tagged `ghcr.io/rume7/noventa:main`.
+
 ## Quality gate
 
-[`ci.yml`](.github/workflows/ci.yml) runs the validator unit tests and the HTTP integration tests on Temurin 25, for every pull request and every push to `main`.
+`./mvnw verify` runs the same checks locally as CI: the google-java-format check, unit and ArchUnit tests (`*Test`), server tests (`*IT`), the OpenAPI contract diff against [`docs/openapi.json`](docs/openapi.json), and the JaCoCo coverage floor. Run `./mvnw spotless:apply` to fix formatting. If you change the API on purpose, copy `target/openapi.json` to `docs/openapi.json`.
+
+[`ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`:
+
+| Stage | What runs |
+|---|---|
+| Checkout and policy | Branch name, pinned Maven checksum, actionlint |
+| Build, lint and unit | Spotless, Surefire, ArchUnit |
+| Dependency and license audit | Maven dependency graph submission; dependency review fails on new high or critical CVEs and licenses outside the allowlist |
+| SAST and secrets | CodeQL (Java and workflows), Gitleaks |
+| Integration and contract | Failsafe `*IT` tests, OpenAPI diff, coverage floor, `HttpCheck` against the packaged jar |
+| Merge gate | Pull requests stop here |
+| Package (main only) | Build and push the image as `sha-<commit>` |
+| Scan, SBOM, sign (main only) | Trivy fails on critical vulnerabilities; CycloneDX SBOMs for the app and image; Cosign keyless signature and build provenance |
+| Publish and promote (main only) | Verify the signature and attestations, then tag the same digest `main` |
+
+To check an image yourself:
+
+```text
+gh attestation verify oci://ghcr.io/rume7/noventa:main --owner Rume7
+cosign verify ghcr.io/rume7/noventa:main \
+  --certificate-identity https://github.com/Rume7/noventa/.github/workflows/ci.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+See [ADR 0007](docs/adr/0007-ci-supply-chain-pipeline.md).

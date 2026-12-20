@@ -1,0 +1,148 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "Noventa",
+    "description" : "Noventa event server. One endpoint, POST /api/events, appends one validated event to the event log. Every other request answers 404 or 405.",
+    "version" : "1.0.0"
+  },
+  "tags" : [ {
+    "name" : "events",
+    "description" : "Record suggestion events."
+  } ],
+  "paths" : {
+    "/api/events" : {
+      "post" : {
+        "tags" : [ "events" ],
+        "summary" : "Record one event",
+        "description" : "Validates one JSON object (UTF-8, at most 2048 bytes, Content-Length required) and appends one row with a UTC timestamp. Not idempotent.",
+        "operationId" : "handleEvent",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Event"
+              },
+              "examples" : {
+                "view" : {
+                  "summary" : "A suggestion was shown",
+                  "description" : "alternative_id is null and click_id is left out.",
+                  "value" : {
+                    "session_id" : "session-1234",
+                    "party" : "family",
+                    "energy" : "done",
+                    "trigger" : "ask",
+                    "place_id" : "place_a",
+                    "alternative_id" : null,
+                    "action" : "view"
+                  }
+                },
+                "click_out" : {
+                  "summary" : "The visitor followed the suggestion",
+                  "description" : "click_out needs a non-null alternative_id and a click_id.",
+                  "value" : {
+                    "session_id" : "session-1234",
+                    "party" : "family",
+                    "energy" : "done",
+                    "trigger" : "heat",
+                    "place_id" : "place_a",
+                    "alternative_id" : "card_a",
+                    "action" : "click_out",
+                    "click_id" : "click-1234"
+                  }
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The event was stored."
+          },
+          "400" : {
+            "description" : "`invalid json`, `body must be an object`, `unexpected fields: <keys>`, `<field> is invalid`, or a click_out / view rule.",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "413" : {
+            "description" : "`body too large`: Content-Length over 2048, or a chunked body.",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "`could not record`, or `server error`.",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "Event" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "One event. Unknown keys are rejected.",
+        "properties" : {
+          "session_id" : {
+            "type" : "string",
+            "example" : "session-1234",
+            "pattern" : "^[a-zA-Z0-9_-]{8,64}$"
+          },
+          "party" : {
+            "type" : "string",
+            "enum" : [ "solo", "couple", "family" ],
+            "example" : "family"
+          },
+          "energy" : {
+            "type" : "string",
+            "enum" : [ "high", "steady", "done" ],
+            "example" : "done"
+          },
+          "trigger" : {
+            "type" : "string",
+            "enum" : [ "ask", "heat", "rain", "nearby" ],
+            "example" : "ask"
+          },
+          "place_id" : {
+            "type" : "string",
+            "example" : "place_a",
+            "pattern" : "^[a-z0-9_]+$"
+          },
+          "alternative_id" : {
+            "type" : [ "string", "null" ],
+            "description" : "Required key, may be null. Must be non-null for click_out.",
+            "pattern" : "^[a-z0-9_]+$"
+          },
+          "action" : {
+            "type" : "string",
+            "enum" : [ "view", "click_out" ],
+            "example" : "view"
+          },
+          "click_id" : {
+            "type" : [ "string", "null" ],
+            "description" : "Required for click_out. view must omit it or send null.",
+            "pattern" : "^[a-zA-Z0-9_-]{8,64}$"
+          }
+        },
+        "required" : [ "action", "alternative_id", "energy", "party", "place_id", "session_id", "trigger" ]
+      }
+    }
+  }
+}

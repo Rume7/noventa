@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,8 +17,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
-class ApiDocsServerTest {
+class ApiDocsServerIT {
   @TempDir Path root;
 
   private ConfigurableApplicationContext context;
@@ -50,10 +54,29 @@ class ApiDocsServerTest {
   void openApiSpecDescribesTheEventsEndpoint() throws Exception {
     HttpResponse<String> response = send("GET", "/v3/api-docs", null);
     assertEquals(200, response.statusCode());
-    assertTrue(response.headers().firstValue("content-type").orElse("").startsWith("application/json"));
+    assertTrue(
+        response.headers().firstValue("content-type").orElse("").startsWith("application/json"));
     assertTrue(response.body().contains("\"/api/events\""));
     assertTrue(response.body().contains("\"title\":\"Noventa\""));
     assertTrue(response.body().contains("\"session_id\""));
+  }
+
+  @Test
+  void openApiSpecMatchesTheCommittedContract() throws Exception {
+    HttpResponse<String> response = send("GET", "/v3/api-docs", null);
+    assertEquals(200, response.statusCode());
+    JsonMapper mapper = JsonMapper.builder().build();
+    ObjectNode actual = (ObjectNode) mapper.readTree(response.body());
+    actual.remove("servers");
+    Path generated = Path.of("target", "openapi.json");
+    Files.createDirectories(generated.getParent());
+    Files.writeString(
+        generated, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(actual) + "\n");
+    JsonNode expected = mapper.readTree(Files.readString(Path.of("docs", "openapi.json")));
+    assertEquals(
+        expected,
+        actual,
+        "The OpenAPI spec changed. Review target/openapi.json and copy it to docs/openapi.json.");
   }
 
   @Test
@@ -66,7 +89,8 @@ class ApiDocsServerTest {
     assertEquals(200, send("GET", "/v3/api-docs/swagger-config", null).statusCode());
     HttpResponse<String> entry = send("GET", "/swagger-ui.html", null);
     assertEquals(302, entry.statusCode());
-    assertTrue(entry.headers().firstValue("location").orElse("").endsWith("/swagger-ui/index.html"));
+    assertTrue(
+        entry.headers().firstValue("location").orElse("").endsWith("/swagger-ui/index.html"));
   }
 
   @Test

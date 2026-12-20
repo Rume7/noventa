@@ -2,8 +2,8 @@ package com.noventa.application;
 
 import com.noventa.application.port.inbound.RecordEvent;
 import com.noventa.application.port.outbound.EventStore;
-import com.noventa.domain.event.EventValidator.Result;
 import com.noventa.domain.event.EventValidator;
+import com.noventa.domain.event.EventValidator.Result;
 
 /** Validate one event, then append it when the body is accepted. */
 public final class RecordEventService implements RecordEvent {

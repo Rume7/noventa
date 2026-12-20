@@ -1,6 +1,6 @@
 # Noventa HTTP API
 
-The backend exposes one endpoint. Everything else answers with a fixed status and a short plain-text body. The integration tests in `EventServerTest` enforce this contract.
+The backend exposes one endpoint. Everything else answers with a fixed status and a short plain-text body. The integration tests in `EventServerIT` enforce this contract, and `ApiDocsServerIT` checks the generated OpenAPI spec against [`openapi.json`](openapi.json).
 
 Base URL: `http://<host>:4173` (port from `PORT`).
 
