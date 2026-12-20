@@ -1,4 +1,4 @@
-# Local Prometheus for compose.yaml. Scrapes Noventa's private management port on the host.
+# Local Prometheus for docker-compose.yaml. Scrapes Noventa's private management port on the host.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s

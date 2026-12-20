@@ -61,7 +61,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
-      # Same image as compose.yaml, so the rules are checked by the Prometheus that runs them.
+      # Same image as docker-compose.yaml, so the rules are checked by the Prometheus that runs them.
       - name: Check Prometheus config and test alert rules
         env:
           PROMETHEUS_IMAGE: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
