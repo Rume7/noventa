@@ -1,6 +1,8 @@
 package com.noventa.adapter.web;
 
 import com.nimbusds.jose.jwk.JWKSet;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -10,12 +12,13 @@ import java.time.Instant;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.boot.health.contributor.Status;
 import org.springframework.stereotype.Component;
 
 /**
  * Readiness: the issuer's JWK set answers with at least one key. Without it no token can be
  * validated, so every API request would get 401. Results are cached so probes do not load the
- * issuer.
+ * issuer. The same result is exported as the {@code noventa_jwks_up} gauge for alerting.
  */
 @Component("jwksHealthIndicator")
 class JwkSetHealthIndicator implements HealthIndicator {
@@ -29,10 +32,18 @@ class JwkSetHealthIndicator implements HealthIndicator {
 
   JwkSetHealthIndicator(
       @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") URI jwkSetUri,
-      @Value("${noventa.health.jwks-cache:10s}") Duration cacheFor) {
+      @Value("${noventa.health.jwks-cache:10s}") Duration cacheFor,
+      MeterRegistry registry) {
     this.jwkSetUri = jwkSetUri;
     this.cacheFor = cacheFor;
     this.client = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
+    Gauge.builder("noventa.jwks.up", this, JwkSetHealthIndicator::up)
+        .description("1 when the issuer's JWK set answers with at least one key, else 0")
+        .register(registry);
+  }
+
+  private static double up(JwkSetHealthIndicator indicator) {
+    return Status.UP.equals(indicator.health().getStatus()) ? 1 : 0;
   }
 
   @Override

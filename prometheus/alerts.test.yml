@@ -1,0 +1,135 @@
+# promtool test rules prometheus/alerts.test.yml
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: scrape failures page after a minute
+    interval: 1m
+    input_series:
+      - series: 'up{job="noventa", instance="noventa:9464"}'
+        values: "1 0 0 0"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: NoventaDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: NoventaDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: noventa
+              instance: noventa:9464
+            exp_annotations:
+              summary: Prometheus cannot scrape Noventa
+              description: The management port has not answered for a minute. The process is down or unreachable.
+
+  - name: unreachable signing keys page after two minutes
+    interval: 1m
+    input_series:
+      - series: 'noventa_jwks_up{job="noventa", instance="noventa:9464"}'
+        values: "1 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: NoventaCannotValidateTokens
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: NoventaCannotValidateTokens
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: noventa
+              instance: noventa:9464
+            exp_annotations:
+              summary: Noventa cannot fetch the issuer's signing keys
+              description: Readiness is failing and every API request gets 401. Check that Keycloak is up and reachable from Noventa.
+
+  - name: any store failure pages at once
+    interval: 1m
+    input_series:
+      - series: 'noventa_store_failures_total{operation="write"}'
+        values: "0 0 0 2 2"
+      - series: 'noventa_store_failures_total{operation="read"}'
+        values: "0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: NoventaStoreFailures
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: NoventaStoreFailures
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: Noventa could not write or read the event log
+              description: "2 store failures in the last 5 minutes. Check disk space and the /app/data volume."
+
+  - name: a sustained 401 rate opens a ticket, a short burst does not
+    interval: 1m
+    input_series:
+      # 120 per minute = 2 per second for 20 minutes.
+      - series: 'noventa_auth_failures_total{status="401"}'
+        values: "0+120x20"
+      - series: 'noventa_auth_failures_total{status="403"}'
+        values: "0+120x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NoventaUnauthorizedSpike
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: NoventaUnauthorizedSpike
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: More than one 401 per second for 10 minutes
+              description: A client is sending missing or invalid tokens (an expired BFF secret, a clock problem), or someone is probing the API.
+
+  - name: rejection ratio over 20% opens a ticket
+    interval: 1m
+    input_series:
+      - series: 'noventa_events_rejected_total{reason="unknown_fields"}'
+        values: "0+30x40"
+      - series: 'noventa_events_stored_total{action="view", trigger="ask"}'
+        values: "0+70x40"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: NoventaHighRejectionRatio
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: More than 20% of event bodies are rejected
+              description: A client release probably sends a field or value the contract does not allow. The noventa_events_rejected_total reason label shows which rule.
+
+  - name: a healthy rejection ratio stays quiet
+    interval: 1m
+    input_series:
+      - series: 'noventa_events_rejected_total{reason="unknown_fields"}'
+        values: "0+5x40"
+      - series: 'noventa_events_stored_total{action="view", trigger="ask"}'
+        values: "0+95x40"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: NoventaHighRejectionRatio
+        exp_alerts: []
+
+  - name: slow writes open a ticket
+    interval: 1m
+    input_series:
+      # 60 writes per minute at 0.2 s each.
+      - series: 'noventa_store_writes_seconds_count{job="noventa"}'
+        values: "0+60x30"
+      - series: 'noventa_store_writes_seconds_sum{job="noventa"}'
+        values: "0+12x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: NoventaSlowWrites
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              job: noventa
+            exp_annotations:
+              summary: Average event write takes over 100 ms
+              description: Writes wait on the SQLite lock or a slow disk.

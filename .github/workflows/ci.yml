@@ -61,6 +61,24 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
+      # Same image as docker-compose.yaml, so the rules are checked by the Prometheus that runs them.
+      - name: Check Prometheus config and test alert rules
+        env:
+          PROMETHEUS_IMAGE: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+        run: |
+          promtool() {
+            docker run --rm -v "$PWD/prometheus:/p:ro" -w /p --entrypoint /bin/promtool "$PROMETHEUS_IMAGE" "$@"
+          }
+          promtool check config prometheus.yml
+          promtool test rules alerts.test.yml
+
+      - name: Check compose file and Grafana dashboard
+        run: |
+          docker compose config --quiet
+          jq -e '.uid == "noventa" and (.panels | length > 0)
+            and all(.panels[]; .type == "row" or (.targets | length > 0))' \
+            grafana/dashboards/noventa.json > /dev/null
+
   build:
     name: Build, lint and unit tests
     needs: policy
