@@ -24,6 +24,7 @@ Some parts of that flow do not fit this service yet:
   - Third-party actions are pinned by commit SHA.
   - The Maven distribution is pinned by SHA-256.
   - The base images are pinned by digest.
+  - The image build installs `unzip` so the Maven wrapper downloads the zip that checksum covers. The Temurin image has no `unzip`, and without it the wrapper fetches a `.tar.gz` and the pin fails.
   - Dependabot updates all three.
 - **Security scans.**
   - CodeQL (`security-extended`) runs on Java and on the workflows, and Gitleaks scans the full history.
