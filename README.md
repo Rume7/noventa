@@ -2,8 +2,6 @@
 
 Noventa is the event backend for the Noventa client app. It accepts `POST /api/events`, validates each event strictly, and appends it to a SQLite log for offline analysis. It is a Spring Boot 4.1.4 service on Java 25.
 
-There is no read API, no accounts, and no personal data.
-
 ## Documentation
 
 | Document | What it covers |
@@ -41,8 +39,6 @@ java -jar target/noventa.jar
 
 `.env` holds local values for these variables and is gitignored. Nothing in this service needs a secret.
 
-In IntelliJ, open the project as Maven, use JDK `temurin-25`, then run the `NoventaApplication` configuration. It starts with the `local` profile, so Swagger UI is available.
-
 ## Try it in Swagger UI
 
 Swagger UI and the OpenAPI spec are off by default, including in Docker. Start the server with the `local` profile to turn them on:
@@ -70,18 +66,6 @@ The image runs as a non-root user (uid 10001) and uses Spring Boot's layered jar
 `./mvnw verify` runs the same checks locally as CI: the google-java-format check, unit and ArchUnit tests (`*Test`), server tests (`*IT`), the OpenAPI contract diff against [`docs/openapi.json`](docs/openapi.json), and the JaCoCo coverage floor. Run `./mvnw spotless:apply` to fix formatting. If you change the API on purpose, copy `target/openapi.json` to `docs/openapi.json`.
 
 [`ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`:
-
-| Stage | What runs |
-|---|---|
-| Checkout and policy | Branch name, pinned Maven checksum, actionlint |
-| Build, lint and unit | Spotless, Surefire, ArchUnit |
-| Dependency and license audit | Maven dependency graph submission; dependency review fails on new high or critical CVEs and licenses outside the allowlist |
-| SAST and secrets | CodeQL (Java and workflows), Gitleaks |
-| Integration and contract | Failsafe `*IT` tests, OpenAPI diff, coverage floor, `HttpCheck` against the packaged jar |
-| Merge gate | Pull requests stop here |
-| Package (main only) | Build and push the image as `sha-<commit>` |
-| Scan, SBOM, sign (main only) | Trivy fails on critical vulnerabilities; CycloneDX SBOMs for the app and image; Cosign keyless signature and build provenance |
-| Publish and promote (main only) | Verify the signature and attestations, then tag the same digest `main` |
 
 To check an image yourself:
 
