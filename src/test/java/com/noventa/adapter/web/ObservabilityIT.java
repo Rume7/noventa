@@ -90,6 +90,8 @@ class ObservabilityIT {
     assertEquals(503, readiness.statusCode());
     assertEquals("DOWN", json(readiness).get("components").get("jwks").get("status").asString());
     assertEquals(200, get(management + "/actuator/health/liveness", null).statusCode());
+    String scrape = get(management + "/actuator/prometheus", null).body();
+    assertEquals(0.0, value(scrape, "noventa_jwks_up", Map.of()));
   }
 
   @Test
@@ -144,6 +146,7 @@ class ObservabilityIT {
     assertEquals(1.0, value(text, "noventa_store_failures_total", Map.of("operation", "read")));
     assertEquals(2.0, value(text, "noventa_store_writes_seconds_count", Map.of()));
     assertEquals(2.0, value(text, "noventa_events_stored_total", Map.of("application", "noventa")));
+    assertEquals(1.0, value(text, "noventa_jwks_up", Map.of()));
     assertTrue(text.contains("jvm_memory_used_bytes"));
     assertFalse(text.contains("session-1234"));
     assertFalse(text.contains("place_a"));

@@ -74,6 +74,42 @@ curl -s http://127.0.0.1:9464/actuator/health/readiness
 curl -s http://127.0.0.1:9464/actuator/prometheus | grep ^noventa_
 ```
 
+`noventa_jwks_up` (1 or 0) mirrors the readiness check on Keycloak's signing keys, so alerts can use it.
+
+### Local dashboard and alerts
+
+`compose.yaml` also runs Prometheus and Grafana, provisioned from files in this repository:
+
+```text
+docker compose up --wait          # Keycloak, Prometheus, Grafana
+java -jar target/noventa.jar      # on the host; Prometheus scrapes host.docker.internal:9464
+```
+
+| URL | What |
+|---|---|
+| <http://localhost:3000> | Grafana. The **Noventa** dashboard is the home page; anonymous viewers can read it, and `admin` / `admin` can edit. |
+| <http://localhost:9090/alerts> | Prometheus alert rules and their state. |
+| <http://localhost:9090/targets> | Whether the Noventa scrape is up. |
+
+| File | Purpose |
+|---|---|
+| [`prometheus/prometheus.yml`](prometheus/prometheus.yml) | Scrape config: every 15 s from the management port. |
+| [`prometheus/alerts.yml`](prometheus/alerts.yml) | Alert rules (below). |
+| [`prometheus/alerts.test.yml`](prometheus/alerts.test.yml) | `promtool` unit tests for every rule; CI runs them. |
+| [`grafana/dashboards/noventa.json`](grafana/dashboards/noventa.json) | The dashboard: health, events, rejections, auth failures, HTTP, store, and JVM. |
+| [`grafana/provisioning/`](grafana/provisioning) | The Prometheus data source and the dashboard folder. |
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `NoventaDown` | The scrape fails for 1 minute. | page |
+| `NoventaCannotValidateTokens` | `noventa_jwks_up` is 0 for 2 minutes; every API call gets `401`. | page |
+| `NoventaStoreFailures` | Any store failure in 5 minutes. | page |
+| `NoventaUnauthorizedSpike` | More than one `401` per second for 10 minutes. | ticket |
+| `NoventaHighRejectionRatio` | Over 20% of event bodies rejected for 15 minutes. | ticket |
+| `NoventaSlowWrites` | Average write over 100 ms for 10 minutes. | ticket |
+
+Locally, alerts show in Prometheus only; nothing is sent. In production, point Prometheus at an Alertmanager that routes `page` and `ticket` to your on-call and issue tracker. Edit the dashboard in Grafana, export it with **Export > Save to file**, and commit it over `grafana/dashboards/noventa.json`: provisioned dashboards cannot be saved from the UI.
+
 ## Try it in Swagger UI
 
 Swagger UI and the OpenAPI spec are off by default, including in Docker. Start the server with the `local` profile to turn them on:

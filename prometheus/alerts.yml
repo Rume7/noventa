@@ -1,0 +1,60 @@
+# Alert rules for Noventa. Unit tests: alerts.test.yml (promtool test rules).
+groups:
+  - name: noventa
+    rules:
+      - alert: NoventaDown
+        expr: up{job="noventa"} == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: Prometheus cannot scrape Noventa
+          description: The management port has not answered for a minute. The process is down or unreachable.
+
+      - alert: NoventaCannotValidateTokens
+        expr: noventa_jwks_up == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: Noventa cannot fetch the issuer's signing keys
+          description: Readiness is failing and every API request gets 401. Check that Keycloak is up and reachable from Noventa.
+
+      - alert: NoventaStoreFailures
+        expr: sum(increase(noventa_store_failures_total[5m])) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: Noventa could not write or read the event log
+          description: "{{ $value | printf \"%.0f\" }} store failures in the last 5 minutes. Check disk space and the /app/data volume."
+
+      - alert: NoventaUnauthorizedSpike
+        expr: sum(rate(noventa_auth_failures_total{status="401"}[5m])) > 1
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: More than one 401 per second for 10 minutes
+          description: A client is sending missing or invalid tokens (an expired BFF secret, a clock problem), or someone is probing the API.
+
+      - alert: NoventaHighRejectionRatio
+        expr: |
+          sum(rate(noventa_events_rejected_total[15m]))
+            / (sum(rate(noventa_events_rejected_total[15m])) + sum(rate(noventa_events_stored_total[15m])))
+            > 0.2
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: More than 20% of event bodies are rejected
+          description: A client release probably sends a field or value the contract does not allow. The noventa_events_rejected_total reason label shows which rule.
+
+      - alert: NoventaSlowWrites
+        expr: |
+          rate(noventa_store_writes_seconds_sum[5m]) / rate(noventa_store_writes_seconds_count[5m]) > 0.1
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Average event write takes over 100 ms
+          description: Writes wait on the SQLite lock or a slow disk.
