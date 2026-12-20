@@ -14,6 +14,12 @@ import org.springframework.security.web.access.AccessDeniedHandler;
  * WWW-Authenticate} challenge that never says why a token failed.
  */
 final class AuthErrors implements AuthenticationEntryPoint, AccessDeniedHandler {
+  private final WebMetrics metrics;
+
+  AuthErrors(WebMetrics metrics) {
+    this.metrics = metrics;
+  }
+
   @Override
   public void commence(
       HttpServletRequest request,
@@ -21,6 +27,7 @@ final class AuthErrors implements AuthenticationEntryPoint, AccessDeniedHandler 
       AuthenticationException authException)
       throws IOException {
     RequestBodies.discard(request);
+    metrics.authFailure(401);
     response.setHeader(
         "WWW-Authenticate",
         authException instanceof InvalidBearerTokenException
@@ -36,6 +43,7 @@ final class AuthErrors implements AuthenticationEntryPoint, AccessDeniedHandler 
       AccessDeniedException accessDeniedException)
       throws IOException {
     RequestBodies.discard(request);
+    metrics.authFailure(403);
     response.setHeader("WWW-Authenticate", "Bearer error=\"insufficient_scope\"");
     HttpResponses.plain(response, 403, "forbidden");
   }

@@ -50,6 +50,7 @@ class ArchitectureTest {
               "org.springdoc..",
               "com.fasterxml.jackson..",
               "tools.jackson..",
+              "io.micrometer..",
               "java.sql..",
               "javax.sql..");
 }

@@ -13,6 +13,7 @@ In scope:
 - `POST /api/events`: validate and store one event.
 - `GET /api/events/stats`: aggregate counts for operators.
 - Bearer-token authentication and role-based authorization, with Keycloak as the identity provider.
+- Health probes and Prometheus metrics on a private management port.
 - A strict HTTP contract: every other path and method gets a fixed, small answer.
 
 Out of scope today, deliberately:
@@ -20,7 +21,7 @@ Out of scope today, deliberately:
 - Reading or querying individual events over HTTP. Analysis happens offline against the SQLite file.
 - Storing accounts, caller identities, payments, or any personal data. Keycloak owns identities; this service only checks tokens.
 - Serving the client app or static files. Swagger UI is the only exception, and only with the `local` profile.
-- Operational metrics (see [Evolution](#11-evolution)).
+- Dashboards and alert rules. Noventa exposes metrics; Prometheus and Grafana own the rest.
 
 ## 2. Drivers and constraints
 
@@ -69,6 +70,7 @@ Anonymous visitors never hold a token: the client app's backend posts their even
 - **SQLite as an append-only log.** One file, one table, one writer. See [ADR 0002](adr/0002-sqlite-append-only-event-log.md).
 - **Own the HTTP contract.** A servlet filter and a small JSON parser enforce exact status codes and body limits, instead of Spring's defaults. See [ADR 0004](adr/0004-strict-http-contract.md).
 - **Tokens, not accounts.** Spring Security validates Keycloak JWTs and maps realm roles; nothing about the caller is stored. See [ADR 0008](adr/0008-jwt-auth-with-keycloak-roles.md).
+- **Observability on the side.** Actuator health and Prometheus metrics on a separate, private port, so the public contract does not change. See [ADR 0009](adr/0009-private-management-port.md).
 - **Current platform.** Spring Boot 4.1 on Java 25. See [ADR 0003](adr/0003-spring-boot-4-on-java-25.md).
 
 ## 5. Building blocks
@@ -82,6 +84,7 @@ flowchart TB
     stats[EventStatsController]
     json[Json parser]
     advice[ServerErrorAdvice]
+    metrics["WebMetrics, JwkSetHealthIndicator"]
   end
   subgraph app["application"]
     inport{{"RecordEvent<br/>(inbound port)"}}
@@ -120,8 +123,8 @@ flowchart TB
 |---|---|---|
 | `com.noventa.domain.event` | `Event` record and `EventValidator` rules. Pure Java. | JDK only |
 | `com.noventa.application` | The `RecordEvent` and `ReadEventStats` use cases, their ports, `EventCounts`, and `StoreException`. | `domain` |
-| `com.noventa.adapter.web` | HTTP contract, security, body reading, JSON parsing, status mapping, OpenAPI docs. | `application`, `domain`, Spring Web, Spring Security, Servlet API, springdoc / swagger annotations |
-| `com.noventa.adapter.persistence` | SQLite implementation of `EventStore`. | `application`, `domain`, Spring JDBC, sqlite-jdbc |
+| `com.noventa.adapter.web` | HTTP contract, security, body reading, JSON parsing, status mapping, OpenAPI docs, web metrics, the JWK set readiness check. | `application`, `domain`, Spring Web, Spring Security, Servlet API, springdoc / swagger annotations, Actuator health, Micrometer |
+| `com.noventa.adapter.persistence` | SQLite implementation of `EventStore`, with its write timer and failure counters. | `application`, `domain`, Spring JDBC, sqlite-jdbc, Micrometer |
 | `com.noventa.config` | Creates the `DataSource`, store, and use case beans. | everything |
 | `com.noventa` | `NoventaApplication` entry point; `HttpCheck` contract probe. | Spring Boot |
 
@@ -207,6 +210,8 @@ There are no migrations yet; the schema is `create table if not exists`. The fir
 
 **API docs.** Swagger UI (`/swagger-ui.html`) and the OpenAPI spec (`/v3/api-docs`) are for local testing only. They are off unless the `local` profile is active, so the Docker image and any default run never expose them. `ContractFilter` lets `GET` on those paths through only when `springdoc.api-docs.enabled` is true; otherwise they answer `404 not found`. Spring Security permits them without a token, and the spec declares a `bearer-jwt` scheme so **Authorize** in Swagger UI accepts a pasted token. OpenAPI annotations live only in `adapter.web` (`EventController`, the documentation-only `EventRequest` record, `ApiDocsConfig`); `domain` and `application` stay free of them. See [ADR 0006](adr/0006-swagger-ui-local-only.md).
 
+**Observability.** Actuator and Micrometer run on the management port (`MANAGEMENT_PORT`, default 9464), which needs no token and must stay private. Only `health` and `prometheus` are exposed; the API port answers `404` for `/actuator/**`. A first Spring Security chain permits requests whose local socket port is the management port, and matches nothing if that port equals the API port. Liveness checks only the process; readiness adds the database and the issuer's JWK set (`JwkSetHealthIndicator`, cached 10 s, 2 s timeout), so an instance that cannot validate tokens leaves rotation instead of being restarted. Business counters (`noventa_events_stored_total`, `noventa_events_rejected_total`, `noventa_auth_failures_total`, `noventa_store_failures_total`) and the `noventa_store_writes_seconds` timer use only labels from closed sets; ids and raw validator messages never become labels. Meters live in the adapters; ArchUnit keeps Micrometer out of `domain` and `application`. See [ADR 0009](adr/0009-private-management-port.md).
+
 **Native access.** `sqlite-jdbc` loads a native library. The jar manifest, test runs, and IDE run configuration enable native access, which Java 25 will otherwise eventually block.
 
 ## 9. Deployment
@@ -221,9 +226,11 @@ flowchart LR
     vol[("volume /app/data<br/>events.sqlite")]
   end
   keycloak[Keycloak]
+  prometheus[Prometheus / probes<br/>private network]
   internet((Internet)) --> proxy --> jar
   jar --> vol
   jar -. JWK set .-> keycloak
+  prometheus -- ":9464 /actuator" --> jar
 ```
 
 - The multi-stage `Dockerfile` builds with the Maven wrapper on `eclipse-temurin:25-jdk` and runs on `eclipse-temurin:25-jre`. Both base images are pinned by digest. The runtime image uses Spring Boot's jar layers and runs as a non-root user.
@@ -231,7 +238,7 @@ flowchart LR
 - **Run exactly one instance.** SQLite on a shared volume does not support multiple writers across hosts. Horizontal scaling needs [a different store](#11-evolution).
 - CI (`.github/workflows/ci.yml`) runs on Temurin 25 for every pull request and every push to `main`:
   - policy checks, then three parallel stages: build, format and unit tests (including ArchUnit rules for this layout); dependency and license review; CodeQL and Gitleaks
-  - integration tests (with locally signed tokens), the OpenAPI contract diff, a JaCoCo coverage floor, and `HttpCheck` against the packaged jar with a token from Keycloak started by `compose.yaml`
+  - integration tests (with locally signed tokens), the OpenAPI contract diff, a JaCoCo coverage floor, and `HttpCheck` against the packaged jar with a token from Keycloak started by `compose.yaml`, followed by its readiness probe and a metrics scrape
   - on `main` only: the image is pushed to GHCR as `sha-<commit>`, scanned with Trivy, described by CycloneDX SBOMs, signed with Cosign, and given build provenance. It is tagged `main` only after the signature and attestations verify. See [ADR 0007](adr/0007-ci-supply-chain-pipeline.md).
 
 ## 10. Risks and technical debt
@@ -240,7 +247,8 @@ flowchart LR
 |---|---|---|
 | Single instance, single file | No horizontal scale; host loss can lose data not yet backed up. | Back up the volume. Move to Postgres when one instance is not enough (ADR 0002). |
 | No schema migrations | The first column change will be manual and risky. | Add Flyway with the first schema change. |
-| No metrics or request logs | Outages and error spikes are invisible. | Add Actuator and Micrometer with a Prometheus endpoint. |
+| No request logs | Individual failures are hard to trace; metrics show only totals. | Add structured access logs without ids or tokens when an incident needs them. |
+| Management port exposure | Anyone who reaches 9464 reads health and metrics. | Keep it off the public proxy; bind it to the private network. |
 | No rate limiting in the app | A flood of valid events fills the disk. | Rate-limit at the proxy; consider a per-IP limit if exposed directly. |
 | Hand-written JSON parser | Less battle-tested than Jackson; duplicate keys keep the last value. | Small and covered by tests; the 2 KB cap bounds its input. Revisit if the contract grows (ADR 0004). |
 | Keycloak is a runtime dependency | The JWK set must be reachable for the first token check after startup and after key rotation; until then every request gets `401`. | Keys are cached; run Keycloak highly available, or front its certs endpoint with a cache. |
@@ -251,7 +259,7 @@ flowchart LR
 
 Planned in order, each step only when it is needed:
 
-1. **Observability.** Spring Boot Actuator (`/actuator/health`) plus Micrometer with a Prometheus registry, scraped by Prometheus and charted in Grafana. Business counters use only low-cardinality labels such as `action` and `trigger`, never `session_id` or `place_id`. `ContractFilter` must allow the actuator paths.
+1. **Observability.** Done: health probes and Prometheus metrics on a private port ([ADR 0009](adr/0009-private-management-port.md)). Next: Grafana dashboards and alert rules (readiness down, `401` rate, store failures).
 2. **Migrations.** Flyway, starting from the current schema as baseline.
 3. **Store swap.** A `PostgresEventStore` adapter implementing the same `EventStore` port. The domain, use case, and web adapter do not change, which is the point of the hexagonal layout.
 4. **Read side.** `GET /api/events/stats` covers aggregate counts. If analysts need live queries beyond that, add a separate read model or export job rather than a query API on this write path.
