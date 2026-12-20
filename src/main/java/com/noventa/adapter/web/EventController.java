@@ -54,7 +54,8 @@ public class EventController {
                         """
                         {"session_id":"session-1234","party":"family","energy":"done",\
                         "trigger":"ask","place_id":"place_a","alternative_id":null,\
-                        "action":"view"}"""),
+                        "action":"view"}\
+                        """),
                 @ExampleObject(
                     name = "click_out",
                     summary = "The visitor followed the suggestion",
@@ -63,7 +64,8 @@ public class EventController {
                         """
                         {"session_id":"session-1234","party":"family","energy":"done",\
                         "trigger":"heat","place_id":"place_a","alternative_id":"card_a",\
-                        "action":"click_out","click_id":"click-1234"}""")
+                        "action":"click_out","click_id":"click-1234"}\
+                        """)
               }))
   @ApiResponses({
     @ApiResponse(responseCode = "204", description = "The event was stored."),

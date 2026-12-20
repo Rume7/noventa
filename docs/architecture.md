@@ -192,10 +192,13 @@ flowchart LR
   jar --> vol
 ```
 
-- The multi-stage `Dockerfile` builds with the Maven wrapper on `eclipse-temurin:25-jdk` and runs on `eclipse-temurin:25-jre`.
+- The multi-stage `Dockerfile` builds with the Maven wrapper on `eclipse-temurin:25-jdk` and runs on `eclipse-temurin:25-jre`. Both base images are pinned by digest. The runtime image uses Spring Boot's jar layers and runs as a non-root user.
 - `/app/data` must be a persistent volume, or events are lost when the container is replaced.
 - **Run exactly one instance.** SQLite on a shared volume does not support multiple writers across hosts. Horizontal scaling needs [a different store](#11-evolution).
-- CI (`.github/workflows/ci.yml`) runs the validator unit tests and the HTTP integration tests on Temurin 25 for every pull request and every push to `main`.
+- CI (`.github/workflows/ci.yml`) runs on Temurin 25 for every pull request and every push to `main`:
+  - policy checks, then three parallel stages: build, format and unit tests (including ArchUnit rules for this layout); dependency and license review; CodeQL and Gitleaks
+  - integration tests, the OpenAPI contract diff, a JaCoCo coverage floor, and `HttpCheck` against the packaged jar
+  - on `main` only: the image is pushed to GHCR as `sha-<commit>`, scanned with Trivy, described by CycloneDX SBOMs, signed with Cosign, and given build provenance. It is tagged `main` only after the signature and attestations verify. See [ADR 0007](adr/0007-ci-supply-chain-pipeline.md).
 
 ## 10. Risks and technical debt
 

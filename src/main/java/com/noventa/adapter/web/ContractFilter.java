@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Keep the HTTP contract: POST /api/events, and 405 or 404 for everything else. GET on the
- * Swagger UI and OpenAPI paths passes only when API docs are enabled.
+ * Keep the HTTP contract: POST /api/events, and 405 or 404 for everything else. GET on the Swagger
+ * UI and OpenAPI paths passes only when API docs are enabled.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)

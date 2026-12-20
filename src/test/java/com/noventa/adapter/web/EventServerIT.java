@@ -31,8 +31,9 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 
-class EventServerTest {
-  private static final Pattern TS = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$");
+class EventServerIT {
+  private static final Pattern TS =
+      Pattern.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$");
 
   @TempDir Path root;
 
@@ -193,7 +194,11 @@ class EventServerTest {
   @Test
   void apiDocsAreOffByDefault() throws Exception {
     for (String path :
-        List.of("/v3/api-docs", "/v3/api-docs/swagger-config", "/swagger-ui.html", "/swagger-ui/index.html")) {
+        List.of(
+            "/v3/api-docs",
+            "/v3/api-docs/swagger-config",
+            "/swagger-ui.html",
+            "/swagger-ui/index.html")) {
       Exchange response = exchange("GET", path, null);
       assertEquals(404, response.status, path);
       assertEquals("not found", text(response.body), path);
@@ -267,7 +272,9 @@ class EventServerTest {
     for (int i = 1; i < lines.length; i++) {
       int colon = lines[i].indexOf(':');
       if (colon > 0) {
-        headers.put(lines[i].substring(0, colon).trim().toLowerCase(), lines[i].substring(colon + 1).trim());
+        headers.put(
+            lines[i].substring(0, colon).trim().toLowerCase(),
+            lines[i].substring(colon + 1).trim());
       }
     }
     byte[] body = new byte[bytes.length - split - 4];
@@ -297,7 +304,8 @@ class EventServerTest {
   }
 
   private List<Map<String, String>> rows() throws Exception {
-    try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + dbPath.toAbsolutePath());
+    try (Connection connection =
+            DriverManager.getConnection("jdbc:sqlite:" + dbPath.toAbsolutePath());
         Statement statement = connection.createStatement();
         ResultSet result = statement.executeQuery("select * from events order by id")) {
       List<Map<String, String>> rows = new ArrayList<>();
@@ -314,7 +322,8 @@ class EventServerTest {
   }
 
   private List<String> columns() throws Exception {
-    try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + dbPath.toAbsolutePath());
+    try (Connection connection =
+            DriverManager.getConnection("jdbc:sqlite:" + dbPath.toAbsolutePath());
         Statement statement = connection.createStatement();
         ResultSet result = statement.executeQuery("pragma table_info(events)")) {
       List<String> names = new ArrayList<>();
@@ -327,8 +336,8 @@ class EventServerTest {
 
   private static String viewJson() {
     return """
-        {"session_id":"session-1234","party":"family","energy":"done","trigger":"ask","place_id":"place_a","alternative_id":null,"action":"view"}
-        """;
+    {"session_id":"session-1234","party":"family","energy":"done","trigger":"ask","place_id":"place_a","alternative_id":null,"action":"view"}
+    """;
   }
 
   private static String text(byte[] body) {
